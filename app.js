@@ -37,6 +37,8 @@ let db = JSON.parse(
   page = 0,
   weeks = 12,
   metric = 0;
+db.plans ??= [];
+for (const r of db.runs) r.id ??= crypto.randomUUID();
 let samples = [];
 [14, 23, 19, 32, 25, 29, 43, 31, 37, 29, 45, 32].forEach((km, i) => {
   let count = [2, 3, 2, 4, 3, 3, 5, 4, 4, 3, 5, 3][i];
@@ -68,9 +70,16 @@ samples.push(
     up: Math.round(r.up * 1.1),
   })),
 );
-let runs;
+let runs,
+  limit = 50;
 function save() {
-  localStorage.runMetrics = JSON.stringify(db);
+  try {
+    localStorage.runMetrics = JSON.stringify(db);
+  } catch {
+    alert(
+      "Stockage indisponible ou plein. La modification n’a pas été enregistrée. Exporte une sauvegarde avant de quitter.",
+    );
+  }
   modal.close();
   go(page);
 }
@@ -84,7 +93,9 @@ function go(p) {
     .forEach((el, i) => el.classList.toggle("active", p === i));
   main.innerHTML =
     '<div class="top flex"><div><h1>' +
-    ["Tableau de bord", "Mes activités", "Mes records"][p] +
+    ["Tableau de bord", "Mes activités", "Mes records", "Planning du coach"][
+      p
+    ] +
     "</h1><p>" +
     (db.demo
       ? "Données de démonstration"
@@ -106,11 +117,14 @@ function go(p) {
           .join("") +
         "</select>"
       : "") +
-    '<button class="primary" onclick="add()">' +
-    icon("plus") +
-    "Ajouter une sortie</button></div>";
-  if (!p) dashboard();
-  if (p === 2) {
+    `<button onclick="importBox(${p === 3 ? 2 : 0})">${icon("upload")}Importer${p === 3 ? " Nolio" : ""}</button>
+    <button class="primary" onclick="${p === 3 ? "planBox()" : "add()"}">${icon("plus")}${p === 3 ? "Planifier" : "Ajouter une sortie"}</button></div>`;
+  if (!p) {
+    dashboard();
+    main.innerHTML += nextSession();
+  }
+  if (p === 3) main.innerHTML += planning();
+  else if (p === 2) {
     main.innerHTML +=
       '<div class="stats">' +
       [
@@ -166,7 +180,7 @@ function go(p) {
       "</div>" +
       (runs.length
         ? runs
-            .slice(0, p ? undefined : 3)
+            .slice(0, p ? limit : 3)
             .map(
               (r, i) =>
                 '<button class="row" onclick="detail(' +
@@ -179,6 +193,7 @@ function go(p) {
                 esc(r.name) +
                 "<small>" +
                 date(r.date, true) +
+                (r.source ? " · " + esc(r.source) : "") +
                 "</small></div></div><div>" +
                 num(r.km) +
                 " km<small>Distance</small></div><div>" +
@@ -193,6 +208,9 @@ function go(p) {
             )
             .join("")
         : "Ajoute ta première sortie pour commencer.") +
+      (p === 1 && runs.length > limit
+        ? `<button onclick="limit+=50;go(1)">Afficher plus (${runs.length - limit} restantes)</button>`
+        : "") +
       "</section>";
   lucide.createIcons();
 }
@@ -395,6 +413,8 @@ function dashboard() {
     "</p></section></div>";
 }
 function openBox(title, body) {
+  modal.className = "";
+  modal.scrollTop = 0;
   modal.innerHTML =
     '<div class="flex"><h2>' +
     title +
@@ -412,13 +432,16 @@ function settings() {
       db.goal +
       '"></label><button class="primary">Enregistrer</button></form><button onclick="db.demo=!db.demo;save()">' +
       (db.demo ? "Afficher mes données" : "Voir la démonstration") +
-      '</button><p>Les données personnelles restent dans ce navigateur. La démonstration est séparée.</p><button onclick="download()">Exporter mes sorties (JSON)</button><label>Restaurer une sauvegarde<input type="file" accept=".json" onchange="restore(this.files[0])"></label>',
+      '</button><p>Les données personnelles restent dans ce navigateur. La démonstration est séparée.</p><button onclick="download()">Exporter mes données (JSON)</button><label>Restaurer une sauvegarde<input type="file" accept=".json" onchange="restore(this.files[0])"></label>',
   );
 }
 function download() {
   let a = document.createElement("a");
   a.href = URL.createObjectURL(
-    new Blob([JSON.stringify(db.runs)], { type: "application/json" }),
+    new Blob(
+      [JSON.stringify({ runs: db.runs, plans: db.plans, goal: db.goal })],
+      { type: "application/json" },
+    ),
   );
   a.download = "runmetrics.json";
   a.click();
@@ -427,30 +450,34 @@ function download() {
 async function restore(file) {
   if (!file) return;
   try {
-    let rows = JSON.parse(await file.text());
+    const data = JSON.parse(await file.text());
+    const legacy = Array.isArray(data),
+      rows = legacy ? data : data.runs,
+      plans = legacy ? db.plans : data.plans,
+      goal = legacy ? db.goal : data.goal;
     if (
       !Array.isArray(rows) ||
-      !rows.every(
-        (r) =>
-          typeof r.name === "string" &&
-          /^\d{4}-\d\d-\d\d$/.test(r.date) &&
-          Number.isFinite(Date.parse(r.date)) &&
-          r.date <= ago(0) &&
-          [r.km, r.t, r.up].every(Number.isFinite) &&
-          r.km > 0 &&
-          r.t > 0 &&
-          r.up >= 0,
-      )
+      !rows.every(validRun) ||
+      !Array.isArray(plans) ||
+      !plans.every(validPlan) ||
+      !Number.isFinite(goal) ||
+      goal <= 0
     )
       throw Error();
     if (
       confirm(
-        "Remplacer tes sorties personnelles par les " +
-          rows.length +
-          " sorties du fichier ?",
+        `Remplacer tes données par ${rows.length} sorties${legacy ? " (planning conservé)" : " et " + plans.length + " séances prévues"} ?`,
       )
     ) {
-      db.runs = rows;
+      db.runs = rows.map((r) => ({
+        ...r,
+        id: typeof r.id === "string" && r.id ? r.id : crypto.randomUUID(),
+        hr: bpm(r.hr),
+        rpe:
+          Number.isInteger(r.rpe) && r.rpe >= 1 && r.rpe <= 10 ? r.rpe : null,
+      }));
+      db.plans = plans;
+      db.goal = goal;
       db.demo = false;
       save();
     }
@@ -475,6 +502,7 @@ function detail(i) {
       " /km</p><p>Dénivelé positif · " +
       r.up +
       " m</p>" +
+      `<p>${esc(r.source || "Saisie manuelle")}${bpm(r.hr) ? " · FC moyenne " + bpm(r.hr) + " bpm" : ""}${r.rpe ? " · Effort " + esc(r.rpe) + "/10" : ""}</p>${r.note ? "<p>" + esc(r.note) + "</p>" : ""}` +
       (db.demo
         ? "<p>Sortie de démonstration</p>"
         : '<button onclick="add(' +
@@ -485,6 +513,7 @@ function detail(i) {
     $("#remove").onclick = () => {
       if (confirm("Supprimer cette sortie ?")) {
         db.runs.splice(db.runs.indexOf(r), 1);
+        for (const p of db.plans) if (p.runId === r.id) delete p.runId;
         save();
       }
     };
@@ -494,7 +523,7 @@ function add(index) {
   openBox(
     r.name ? "Modifier la sortie" : "Ajouter une sortie",
     (db.demo ? "<p>Ta première sortie remplacera la démo à l’écran.</p>" : "") +
-      '<label>Importer un GPX (facultatif)<input type="file" accept=".gpx" id="file"></label><form id="entry"><label>Nom<input name="title" maxlength="60" required value="' +
+      '<label>Importer un GPX (facultatif)<input type="file" accept=".gpx" id="file"></label><form id="entry"><label>Nom<input name="title" maxlength="150" required value="' +
       esc(r.name || "Course à pied") +
       '"></label><label>Date<input type="date" name="date" required max="' +
       ago(0) +
@@ -521,7 +550,10 @@ function add(index) {
         .join("") +
       '</div></label><label>Dénivelé positif (m)<input name="up" type="number" required min="0" value="' +
       (r.up || 0) +
-      '"></label><button class="primary">Enregistrer</button></form>',
+      `"></label><div class="fields"><label>FC moy. (bpm)<input type="number" min="1" max="259" name="hr" value="${bpm(r.hr) || ""}"></label>
+      <label>Effort (1 à 10)<input type="number" min="1" max="10" name="rpe" value="${esc(r.rpe || "")}"></label></div>
+      <label>Ressenti pour le coach<textarea name="note" rows="2" maxlength="1500">${esc(r.note || "")}</textarea></label>
+      <button class="primary">Enregistrer</button></form>`,
   );
   let f = $("#entry");
   f.onsubmit = (e) => {
@@ -529,9 +561,24 @@ function add(index) {
     let v = Object.fromEntries(new FormData(f)),
       t = v.h * 3600 + v.m * 60 + Number(v.s);
     if (!t || !v.title.trim()) return alert("Vérifie le nom et la durée.");
-    let item = { date: v.date, name: v.title.trim(), km: +v.km, t, up: +v.up };
-    if (r.name) db.runs[db.runs.indexOf(r)] = item;
-    else db.runs.push(item);
+    let item = {
+      ...r,
+      id: r.id || crypto.randomUUID(),
+      hr: bpm(+v.hr),
+      rpe: +v.rpe || null,
+      note: v.note.trim(),
+      date: v.date,
+      name: v.title.trim(),
+      km: +v.km,
+      t,
+      up: +v.up,
+    };
+    if (!validRun(item)) return alert("Vérifie les champs.");
+    if (r.name) {
+      db.runs[db.runs.indexOf(r)] = item;
+      if (r.date !== item.date)
+        for (const p of db.plans) if (p.runId === r.id) delete p.runId;
+    } else db.runs.push(item);
     db.demo = false;
     save();
   };
@@ -539,50 +586,18 @@ function add(index) {
     let file = e.target.files[0];
     if (!file) return;
     try {
-      let xml = new DOMParser().parseFromString(
-          await file.text(),
-          "application/xml",
-        ),
-        km = 0,
-        up = 0,
-        start,
-        end;
-      for (let seg of xml.querySelectorAll("trkseg")) {
-        let prev;
-        for (let pt of seg.querySelectorAll("trkpt")) {
-          let a = (pt.getAttribute("lat") * Math.PI) / 180,
-            b = (pt.getAttribute("lon") * Math.PI) / 180,
-            z = parseFloat(pt.querySelector("ele")?.textContent),
-            t = Date.parse(pt.querySelector("time")?.textContent);
-          if (Number.isFinite(t)) {
-            start ??= t;
-            end = t;
-          }
-          if (prev) {
-            let [x, y, h] = prev;
-            km +=
-              12742 *
-              Math.asin(
-                Math.sqrt(
-                  Math.sin((a - x) / 2) ** 2 +
-                    Math.cos(a) * Math.cos(x) * Math.sin((b - y) / 2) ** 2,
-                ),
-              );
-            if (z > h) up += z - h;
-          }
-          prev = [a, b, z];
-        }
-      }
-      if (!(km > 0)) throw Error();
-      let t = Math.round((end - start) / 1000) || 0;
+      const [item] = await parseFile(file, 0, []);
+      if (!item || !(item.km > 0)) throw Error();
+      const t = Math.round(item.t) || 0;
       Object.entries({
-        title: file.name.replace(/\.gpx$/i, "").slice(0, 60),
-        km: km.toFixed(2),
-        up: Math.round(up),
-        date: start ? day(new Date(start)) : ago(0),
+        title: item.name.slice(0, 150),
+        km: item.km.toFixed(2),
+        up: Math.round(item.up),
+        date: item.date || ago(0),
         h: Math.floor(t / 3600),
         m: Math.floor(t / 60) % 60,
         s: t % 60,
+        hr: bpm(item.hr) || "",
       }).forEach(([k, v]) => (f.elements[k].value = v));
       if (!t) alert("Vérifie la date et complète la durée.");
     } catch {
@@ -590,7 +605,6 @@ function add(index) {
     }
   };
 }
-go(0);
 window.addEventListener("resize", () => {
   if (!page) go(0);
 });

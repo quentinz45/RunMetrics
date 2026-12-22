@@ -5,6 +5,7 @@
     content="width=device-width,initial-scale=1"
   /><title>RunMetrics</title>
   <link rel="stylesheet" href="style.css" />
+  <link rel="icon" href="favicon.svg" />
   <header>
     <div class="wrap flex">
       <strong
@@ -16,6 +17,7 @@
         <button onclick="go(0)">Vue d’ensemble</button
         ><button onclick="go(1)">Activités</button
         ><button onclick="go(2)">Records</button>
+        <button onclick="moveWeek(0)">Planning</button>
       </nav>
       <button class="profile" onclick="settings()" aria-label="Paramètres">
         <i data-lucide="settings"></i></button
@@ -25,5 +27,8 @@
   <main class="wrap"></main>
   <dialog></dialog>
   <script src="lucide.min.js"></script>
+  <script src="readers.min.js"></script>
+  <script src="imports.js"></script>
   <script src="app.js"></script>
+  <script src="coaching.js"></script>
 </html>
