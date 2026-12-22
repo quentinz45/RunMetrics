@@ -1,6 +1,18 @@
 # [RunMetrics](https://quentinz45.github.io/RunMetrics/)
 
-Tableau de bord de course à pied en français. L’application fonctionne dans le navigateur, sans compte RunMetrics. Les échanges avec les plateformes se font par fichiers. Aucun identifiant ni lien privé n’est nécessaire dans RunMetrics.
+Deux versions sont disponibles. La [version GitHub Pages](https://quentinz45.github.io/RunMetrics/) fonctionne avec des fichiers dans le navigateur. La [version privée](https://runmetrics-qz45.aceticangel8.chatgpt.site) exige le compte propriétaire du site et ajoute les connexions automatiques.
+
+## Activer la synchronisation privée
+
+Si vous avez déjà des sorties ou des notes dans la version locale, exportez vos données JSON depuis les paramètres. Restaurez le fichier une fois dans les paramètres de la version privée **avant de connecter les sources**. Les deux adresses ont des stockages distincts.
+
+1. Dans la version privée, choisissez **Connecter mes comptes**, puis **Connecter Strava**. Sur [Strava API](https://www.strava.com/settings/api), enregistrez une application personnelle RunMetrics. Utilisez l’adresse du site privé comme site web et `runmetrics-qz45.aceticangel8.chatgpt.site` comme domaine de rappel, sans protocole ni chemin. Recopiez le Client ID et le Client Secret uniquement dans le formulaire privé. Autorisez ensuite la lecture de vos activités dans Strava. Si Garmin Connect y envoie déjà les sorties, aucune seconde connexion Garmin n’est nécessaire.
+2. Choisissez **Connecter Nolio** et saisissez le lien privé du calendrier prévu selon le [guide Nolio](https://help.nolio.io/fr/articles/9159866-comment-synchroniser-nolio-avec-google-calendar-hotmail). Le serveur lit les séances prévues, sans transmettre vos commentaires au coach.
+3. Le serveur interroge les sources toutes les huit heures. Le navigateur vérifie le cache à l’ouverture, au retour au premier plan et toutes les 15 minutes en utilisation. **Synchroniser maintenant** demande une mise à jour immédiate, sous réserve des limites des fournisseurs. Les erreurs sont indiquées dans Connexions.
+
+Les courses Strava des 180 derniers jours sont relues à chaque actualisation complète. Le rapprochement avec les fichiers importés se fait par date, durée et distance. Une activité automatiquement liée est mise à jour depuis la source, avec conservation du ressenti et de la note. Les séances Nolio à venir absentes du nouveau calendrier sont retirées si elles provenaient de la synchronisation. Les données plus anciennes restent locales. Les saisies manuelles et les notes ne se synchronisent pas entre appareils.
+
+Les accès et le cache sont chiffrés sur le serveur privé. **Déconnecter** les efface pour la source concernée et conserve les données déjà importées dans ce navigateur. Pour révoquer aussi l’autorisation côté Strava, retirez l’application dans les réglages Strava. Ne publiez jamais de jetons, d’identifiants privés, de lien de calendrier ou de sauvegarde dans GitHub.
 
 ## Importer les entraînements
 

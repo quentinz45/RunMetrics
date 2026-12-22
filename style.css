@@ -725,3 +725,18 @@ input,
     gap: 7px;
   }
 }
+#privateApp {
+  display: block;
+  width: min(1190px, 92%);
+  margin: 20px auto -8px;
+  padding: 13px 15px;
+  border: 1px solid #284541;
+  background: linear-gradient(110deg, #142c2c, #131a24 70%);
+  border-radius: 12px;
+  text-decoration: none;
+  font-weight: 550;
+  line-height: 1.55;
+}
+#privateApp:hover {
+  border-color: var(--green);
+}

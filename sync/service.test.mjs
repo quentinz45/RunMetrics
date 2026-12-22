@@ -1,0 +1,179 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { api } from "./service.mjs";
+import { readFileSync } from "node:fs";
+import vm from "node:vm";
+const host = "https://private.example.com";
+const link = "https://www.nolio.io/calendar/events/prev/ics/dummy-calendar-id/";
+const strava = { client: "11111", secret: "test-secret" };
+function instance() {
+  let stored = null,
+    revision = 0;
+  const env = {
+    SYNC_KEY: btoa(
+      String.fromCharCode(...crypto.getRandomValues(new Uint8Array(32))),
+    ),
+    BUCKET: {
+      async get() {
+        return stored && { etag: String(revision), arrayBuffer: () => stored };
+      },
+      async put(k, v, options) {
+        const match = options.onlyIf.etagMatches;
+        if (match ? match !== String(revision) : !!stored) return null;
+        stored = v;
+        return { etag: String(++revision) };
+      },
+    },
+  };
+  const call = (
+    path,
+    data = {},
+    user = "owner",
+    headers = {},
+    method = "POST",
+  ) =>
+    api(
+      new Request(host + "/api/" + path, {
+        method,
+        headers: {
+          ...(user ? { "oai-authenticated-user-id": user } : {}),
+          Origin: host,
+          "Content-Type": "application/json",
+          ...headers,
+        },
+        body: method === "POST" ? JSON.stringify(data) : undefined,
+      }),
+      env,
+    );
+  return { call, stored: () => Buffer.from(stored || []) };
+}
+test("Isolation, origine, calendrier borné aux liens prévus", async () => {
+  const { call } = instance();
+  assert.equal((await call("sync", {}, null)).status, 401);
+  assert.equal(
+    (await call("sync", {}, "owner", { Origin: "https://other.invalid" }))
+      .status,
+    403,
+  );
+  assert.equal((await call("scheduled", {}, null)).status, 403);
+  assert.equal(
+    (await call("nolio", { link: "https://example.org/" })).status,
+    400,
+  );
+  await call("strava", strava);
+  assert.equal((await call("status", {}, "other")).status, 403);
+  const invalid = await call(
+    "strava/callback?state=bad",
+    {},
+    "owner",
+    {},
+    "GET",
+  );
+  assert.equal(invalid.headers.get("Location"), "/?connection=expired");
+});
+test("Autorisation, rotation du jeton, cache, mise à jour manuelle et tâche sans session", async (t) => {
+  const { call, stored } = instance();
+  let refreshed = 0,
+    read = 0;
+  t.mock.method(globalThis, "fetch", async (u, opt) => {
+    if (u === link)
+      return new Response(
+        "BEGIN:VCALENDAR\nURL:private\nBEGIN:VEVENT\nSUMMARY:Seuil\nDTSTART:20270101T101500\nEND:VEVENT\nEND:VCALENDAR",
+      );
+    if (u.endsWith("/oauth/token")) {
+      const first = opt.body.get("grant_type") === "authorization_code";
+      if (!first) {
+        assert.equal(opt.body.get("refresh_token"), "original");
+        refreshed++;
+      }
+      return Response.json({
+        access_token: "access-value",
+        refresh_token: first ? "original" : "changed",
+        expires_at: first ? 1 : Date.now() / 1000 + 3600,
+      });
+    }
+    assert.ok(
+      u.startsWith("https://www.strava.com/api/v3/athlete/activities?"),
+    );
+    read++;
+    return Response.json([
+      { id: 29, type: "Ride" },
+      {
+        id: 30,
+        sport_type: "TrailRun",
+        distance: 12500,
+        moving_time: 3600,
+        start_date_local: "2026-03-19T13:00:00Z",
+        name: "Trail",
+      },
+    ]);
+  });
+  const { authorize } = await (await call("strava", strava)).json();
+  const state = new URL(authorize).searchParams.get("state");
+  assert.ok(!authorize.includes(strava.secret));
+  const cb =
+    "strava/callback?state=" + state + "&code=test&scope=read,activity:read";
+  const auth = await call(cb, {}, "owner", {}, "GET");
+  assert.equal(auth.headers.get("Location"), "/?connection=ok");
+  assert.equal(
+    (await call(cb, {}, "owner", {}, "GET")).headers.get("Location"),
+    "/?connection=expired",
+  );
+  await call("nolio", { link });
+  const result = await (await call("sync")).json();
+  assert.equal(result.runs.length, 1);
+  assert.equal(result.runs[0].km, 12.5);
+  assert.match(result.calendar, /Seuil/);
+  assert.doesNotMatch(result.calendar, /private/);
+  assert.equal(refreshed, 1);
+  assert.equal(read, 1);
+  await call("sync");
+  assert.equal(read, 1);
+  await call("sync", { force: true });
+  assert.equal(read, 2);
+  const job = (m) =>
+    call("scheduled", {}, null, { "X-RunMetrics-Task": "update" }, m).then(
+      (r) => r.json(),
+    );
+  const result2 = await job("POST");
+  assert.equal(read, 3);
+  assert.deepEqual(result2, await job("GET"));
+  assert.deepEqual(result2.failed, []);
+  assert.equal(result2.runs, undefined);
+  for (const secret of ["access-value", "changed", link, strava.secret]) {
+    assert.equal(stored().includes(secret), false);
+    assert.equal(JSON.stringify(result).includes(secret), false);
+  }
+  await call("disconnect", { source: "strava" });
+  assert.equal((await (await call("status")).json()).status.strava, null);
+});
+test("Fusion répétée, mise à jour et conservation du ressenti", () => {
+  const context = vm.createContext({
+    crypto,
+    validRun: () => true,
+    validPlan: () => true,
+  });
+  const source = readFileSync(new URL("./client.js", import.meta.url), "utf8");
+  vm.runInContext(
+    source.slice(
+      source.indexOf("function mergeCloud"),
+      source.indexOf("async function pull"),
+    ),
+    context,
+  );
+  const data = {
+    runs: [{ id: "myrun", date: "2026-01-15", km: 10, t: 3600, rpe: 5 }],
+    plans: [],
+  };
+  const run = { date: "2026-01-15", km: 10, t: 3600, external: "strava-100" };
+  const result = { runs: [run], calendar: "test" };
+  const merge = () =>
+    context.mergeCloud(data, result, "2026-01-16", () => [
+      { uid: "test", date: "2026-01-18", name: "Seuil", km: 0 },
+    ]);
+  merge();
+  merge();
+  assert.equal(data.runs.length, 1);
+  assert.equal(data.runs[0].rpe, 5);
+  assert.equal(data.plans.length, 1);
+});

@@ -1,0 +1,337 @@
+// Single-owner installation behind the private Sites access boundary.
+const json = (value, status = 200) =>
+  Response.json(value, {
+    status,
+    headers: { "Cache-Control": "private, no-store" },
+  });
+const output = (path) =>
+  new Response(null, {
+    status: 303,
+    headers: {
+      Location: path,
+      "Cache-Control": "no-store",
+      "Referrer-Policy": "no-referrer",
+    },
+  });
+const enc = new TextEncoder();
+const bytes = (s) => Uint8Array.from(atob(s), (x) => x.charCodeAt(0));
+const idHeader = "oai-authenticated-user-id";
+const keyName = "runmetrics/v1";
+const windowSeconds = 180 * 86400;
+class SyncError extends Error {}
+const message = (e) =>
+  e instanceof SyncError
+    ? e.message
+    : "Service indisponible. Réessaie dans quelques minutes.";
+async function storage(env) {
+  const key = await crypto.subtle.importKey(
+    "raw",
+    bytes(env.SYNC_KEY),
+    "AES-GCM",
+    false,
+    ["encrypt", "decrypt"],
+  );
+  const obj = await env.BUCKET.get(keyName);
+  const read = async () => {
+    if (!obj) return {};
+    const data = new Uint8Array(await obj.arrayBuffer());
+    return JSON.parse(
+      new TextDecoder().decode(
+        await crypto.subtle.decrypt(
+          { name: "AES-GCM", iv: data.slice(0, 12) },
+          key,
+          data.slice(12),
+        ),
+      ),
+    );
+  };
+  let etag = obj?.etag;
+  return {
+    db: await read(),
+    async save(data) {
+      const iv = crypto.getRandomValues(new Uint8Array(12));
+      const cipher = new Uint8Array(
+        await crypto.subtle.encrypt(
+          { name: "AES-GCM", iv },
+          key,
+          enc.encode(JSON.stringify(data)),
+        ),
+      );
+      const packed = new Uint8Array(cipher.length + iv.length);
+      packed.set(iv);
+      packed.set(cipher, iv.length);
+      const written = await env.BUCKET.put(keyName, packed, {
+        onlyIf: etag ? { etagMatches: etag } : { etagDoesNotMatch: "*" },
+      });
+      if (!written)
+        throw new SyncError(
+          "Synchronisation déjà en cours. Réessaie dans un instant.",
+        );
+      etag = written.etag;
+    },
+  };
+}
+async function request(url, options = {}) {
+  const res = await fetch(url, {
+    ...options,
+    redirect: "manual",
+    signal: AbortSignal.timeout(15000),
+  });
+  if (res.status === 429)
+    throw new SyncError("Limite de requêtes atteinte. Réessaie plus tard.");
+  if (!res.ok)
+    throw new SyncError(
+      "Accès refusé ou service indisponible. Vérifie la connexion.",
+    );
+  return res;
+}
+async function tokens(app, params) {
+  const res = await request("https://www.strava.com/oauth/token", {
+    method: "POST",
+    body: new URLSearchParams({
+      client_id: app.client,
+      client_secret: app.secret,
+      ...params,
+    }),
+  });
+  const info = await res.json();
+  if (
+    !info.access_token ||
+    !info.refresh_token ||
+    !Number.isFinite(info.expires_at)
+  )
+    throw new SyncError("Autorisation Strava invalide.");
+  return {
+    client: app.client,
+    secret: app.secret,
+    access: info.access_token,
+    refresh: info.refresh_token,
+    expires: info.expires_at,
+    athlete: info.athlete?.id ?? app.athlete,
+  };
+}
+async function activities(db, save) {
+  const s = db.strava,
+    now = Math.floor(Date.now() / 1000);
+  if (s.expires <= now + 120) {
+    Object.assign(
+      s,
+      await tokens(s, {
+        grant_type: "refresh_token",
+        refresh_token: s.refresh,
+      }),
+    );
+    await save(db);
+  }
+  const after = now - windowSeconds,
+    rows = new Map();
+  for (let page = 1; page <= 10; page++) {
+    const url =
+      "https://www.strava.com/api/v3/athlete/activities?per_page=200&page=" +
+      page +
+      "&after=" +
+      after;
+    const list = await (
+      await request(url, { headers: { Authorization: "Bearer " + s.access } })
+    ).json();
+    if (!Array.isArray(list)) throw Error();
+    for (const a of list) {
+      if (
+        !["Run", "TrailRun", "VirtualRun"].includes(a.sport_type || a.type) ||
+        !a.id ||
+        !(a.distance >= 10) ||
+        (a.moving_time || a.elapsed_time) < 1
+      )
+        continue;
+      rows.set(a.id, {
+        external: "strava-" + a.id,
+        name: String(a.name || "Course à pied").slice(0, 150),
+        date: a.start_date_local.slice(0, 10),
+        km: Math.round(a.distance / 10) / 100,
+        t: Math.round(a.moving_time || a.elapsed_time),
+        up: Math.max(0, Math.round(a.total_elevation_gain || 0)),
+        hr: Math.round(a.average_heartrate) || null,
+        source: "Strava",
+      });
+    }
+    if (list.length < 200) return [...rows.values()];
+  }
+  throw new SyncError(
+    "Historique trop volumineux pour une mise à jour complète.",
+  );
+}
+function calendarURL(value) {
+  if (
+    typeof value !== "string" ||
+    !/^https:\/\/(www\.)?nolio\.io\/calendar\/events\/prev\/ics\/[a-zA-Z0-9_-]{12,128}\/?$/.test(
+      value,
+    )
+  )
+    throw new SyncError("Utilise le lien privé du calendrier prévu Nolio.");
+  return value
+    .replace("https://nolio.io/", "https://www.nolio.io/")
+    .replace(/\/?$/, "/");
+}
+async function planned(link) {
+  const res = await request(calendarURL(link));
+  const reader = res.body.getReader(),
+    decoder = new TextDecoder();
+  let text = "",
+    size = 0;
+  while (true) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    size += value.length;
+    if (size > 4e6) {
+      await reader.cancel();
+      throw new SyncError("Calendrier trop volumineux.");
+    }
+    text += decoder.decode(value, { stream: true });
+  }
+  text += decoder.decode();
+  if (
+    !/^BEGIN:VCALENDAR/i.test(text.trim()) ||
+    !text.trim().endsWith("END:VCALENDAR")
+  )
+    throw new SyncError(
+      "Nolio n’a pas renvoyé un calendrier. Vérifie le lien.",
+    );
+  // Expose only planning fields, never calendar URLs or organizer metadata.
+  return text
+    .replace(/\r?\n[ \t]/g, "")
+    .split(/\r?\n/)
+    .filter((l) =>
+      /^(BEGIN|END|VERSION|UID|DTSTART|DTEND|SUMMARY|DESCRIPTION|STATUS|DURATION|RRULE)[:;]/i.test(
+        l,
+      ),
+    )
+    .join("\r\n");
+}
+function status(db) {
+  return Object.fromEntries(
+    ["strava", "nolio"].map((k) => [
+      k,
+      db[k] ? { at: db[k].at || null, error: db[k].error || null } : null,
+    ]),
+  );
+}
+async function update(db, save, force) {
+  for (const key of ["strava", "nolio"]) {
+    const src = db[key];
+    if (!src || (!force && Date.now() - (src.at || 0) < 15 * 60000)) continue;
+    try {
+      if (key === "strava") src.runs = await activities(db, save);
+      else src.calendar = await planned(src.link);
+      src.at = Date.now();
+      src.error = null;
+    } catch (e) {
+      src.error = message(e);
+    }
+  }
+  db.checked = Date.now();
+  await save(db);
+}
+const receipt = (db) => ({
+  checked: db.checked || null,
+  sources: Object.keys(status(db)).filter((k) => db[k]),
+  failed: Object.keys(status(db)).filter((k) => db[k]?.error),
+});
+async function handle(req, env) {
+  const url = new URL(req.url),
+    path = url.pathname,
+    user = req.headers.get(idHeader);
+  // A service request must pass private Sites authentication upstream. No reader or settings access.
+  const service = path === "/api/scheduled" && !user;
+  if (!user && !service) return json({}, 401);
+  if (service) {
+    if (req.headers.get("X-RunMetrics-Task") !== "update") return json({}, 403);
+    if (!["POST", "GET"].includes(req.method)) return json({}, 405);
+  } else if (
+    path !== "/api/strava/callback" &&
+    (req.method !== "POST" ||
+      req.headers.get("Origin") !== url.origin ||
+      req.headers.get("Content-Type") !== "application/json")
+  )
+    return json({}, 403);
+  const { db, save } = await storage(env);
+  if (service) {
+    if (req.method === "POST") await update(db, save, true);
+    return json(receipt(db));
+  }
+  if (db.owner && db.owner !== user) return json({}, 403);
+  db.owner = user;
+  if (path === "/api/strava/callback") {
+    const p = db.pending;
+    if (!p || p.state !== url.searchParams.get("state") || p.until < Date.now())
+      return output("/?connection=expired");
+    delete db.pending;
+    await save(db);
+    const code = url.searchParams.get("code");
+    if (
+      !code ||
+      !url.searchParams
+        .get("scope")
+        ?.split(",")
+        .some((s) => s === "activity:read" || s === "activity:read_all")
+    )
+      return output("/?connection=denied");
+    try {
+      const auth = await tokens(p, { code, grant_type: "authorization_code" });
+      db.strava = auth;
+      await save(db);
+      return output("/?connection=ok");
+    } catch {
+      return output("/?connection=failed");
+    }
+  }
+  const body = await req.json();
+  if (path === "/api/strava") {
+    const { client, secret } = body;
+    if (
+      !/^\d{1,15}$/.test(client) ||
+      typeof secret !== "string" ||
+      !/^\S{8,200}$/.test(secret)
+    )
+      throw new SyncError("Vérifie les identifiants Strava.");
+    const state = crypto.randomUUID();
+    db.pending = { client, secret, state, until: Date.now() + 600000 };
+    await save(db);
+    const query = new URLSearchParams({
+      client_id: client,
+      redirect_uri: url.origin + "/api/strava/callback",
+      response_type: "code",
+      scope: body.private ? "activity:read_all" : "activity:read",
+      approval_prompt: "force",
+      state,
+    });
+    return json({
+      authorize: "https://www.strava.com/oauth/authorize?" + query,
+    });
+  }
+  if (path === "/api/nolio") {
+    const link = calendarURL(body.link);
+    db.nolio = { link, calendar: await planned(link), at: Date.now() };
+    await save(db);
+  } else if (path === "/api/disconnect") {
+    if (body.source === "strava") {
+      delete db.strava;
+      delete db.pending;
+    } else if (body.source === "nolio") delete db.nolio;
+    else return json({}, 400);
+    await save(db);
+  } else if (path === "/api/sync") {
+    if (db.strava || db.nolio) await update(db, save, body.force === true);
+  } else if (path !== "/api/status") return json({}, 404);
+  return json({
+    status: status(db),
+    runs: db.strava?.runs,
+    calendar: db.nolio?.calendar,
+  });
+}
+export async function api(req, env) {
+  try {
+    return await handle(req, env);
+  } catch (e) {
+    return json({ error: message(e) }, e instanceof SyncError ? 400 : 503);
+  }
+}
