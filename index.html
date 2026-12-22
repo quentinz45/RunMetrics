@@ -6,6 +6,7 @@
   /><title>RunMetrics</title>
   <link rel="stylesheet" href="style.css" />
   <link rel="stylesheet" href="performance.css" />
+  <link rel="stylesheet" href="studio.css" />
   <link rel="icon" href="favicon.svg" />
   <header>
     <div class="wrap flex">
@@ -17,6 +18,7 @@
       <nav aria-label="Navigation">
         <button data-page="0" onclick="go(0)"><i data-lucide="layout-dashboard"></i>Accueil</button>
         <button data-page="1" onclick="go(1)"><i data-lucide="footprints"></i>Activités</button>
+        <button data-page="5" onclick="go(5)"><i data-lucide="scan-line"></i>Studio</button>
         <button data-page="4" onclick="go(4)"><i data-lucide="chart-no-axes-combined"></i>Analyse</button>
         <button data-page="2" onclick="go(2)"><i data-lucide="trophy"></i>Objectifs</button>
         <button data-page="3" onclick="moveWeek(0)"><i data-lucide="calendar-days"></i>Planning</button>
@@ -34,5 +36,7 @@
   <script src="imports.js"></script>
   <script src="app.js"></script>
   <script src="performance.js"></script>
+  <script src="engine.js"></script>
+  <script src="studio.js"></script>
   <script src="coaching.js"></script>
 </html>

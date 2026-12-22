@@ -119,6 +119,16 @@ async function pull(force = false) {
   try {
     const result = await call("sync", { force });
     connections = result.status;
+    const updatedIndex =
+      JSON.stringify(effortIndex) !== JSON.stringify(result.efforts);
+    effortIndex = result.efforts;
+    syncedIDs = new Set(result.runs?.map((r) => r.external));
+    if (!connections.strava) replayMemory.clear();
+    if (page === 0 && !db.demo && $(".studioBanner"))
+      $(".studioBanner").outerHTML = studioHome();
+    if (page === 0) lucide.createIcons();
+    if (page === 5 && studioTab === 1 && updatedIndex && !db.demo)
+      studioStart();
     if (result.runs || result.calendar) {
       const next = structuredClone(db);
       const added = mergeCloud(next, result, ago(0), calendar);
@@ -266,6 +276,10 @@ async function disconnect(source) {
     return;
   try {
     connections = (await call("disconnect", { source })).status;
+    if (source === "strava") {
+      resetStudio();
+      if (page === 5) go(0);
+    }
     problem = "";
     lastChange = "";
     paint();

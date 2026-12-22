@@ -102,6 +102,7 @@ function go(p) {
       "Objectifs et records",
       "Planning du coach",
       "Analyse de l’entraînement",
+      "Studio de performance",
     ][p] +
     "</h1><p>" +
     (db.demo
@@ -124,13 +125,18 @@ function go(p) {
           .join("") +
         "</select>"
       : "") +
-    `<button onclick="importBox(${p === 3 ? 2 : 0})">${icon("upload")}Importer${p === 3 ? " Nolio" : ""}</button>
-    <button class="primary" onclick="${p === 3 ? "planBox()" : "add()"}">${icon("plus")}${p === 3 ? "Planifier" : "Ajouter une sortie"}</button></div>`;
+    (p === 5
+      ? "</div>"
+      : `<button onclick="importBox(${p === 3 ? 2 : 0})">${icon("upload")}Importer${p === 3 ? " Nolio" : ""}</button>
+    <button class="primary" onclick="${p === 3 ? "planBox()" : "add()"}">${icon("plus")}${p === 3 ? "Planifier" : "Ajouter une sortie"}</button></div>`);
   if (!p) {
-    main.innerHTML += latestBlock();
+    main.innerHTML += latestBlock() + studioHome();
     dashboard();
   }
-  if (p === 4) main.innerHTML += insights();
+  if (p === 5) {
+    main.innerHTML += studioPage();
+    studioStart();
+  } else if (p === 4) main.innerHTML += insights();
   else if (p === 3) main.innerHTML += planning();
   else if (p === 2) {
     main.innerHTML += races();

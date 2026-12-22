@@ -154,7 +154,7 @@ test("Saisie et association manuelle, sauvegarde ancienne", async ({
 test("Mobile et bureau", async ({ page }) => {
   for (const width of [320, 390, 768, 1024, 1440]) {
     await page.setViewportSize({ width, height: 810 });
-    for (const i of [0, 1, 2, 3, 4]) {
+    for (const i of [0, 1, 2, 3, 4, 5]) {
       await page.locator("nav button").nth(i).click();
       expect(await page.evaluate(() => document.body.scrollWidth)).toBe(width);
     }
@@ -248,4 +248,41 @@ test("Objectif, prédiction et persistance", async ({ page }) => {
   await expect(page.locator("#estimates .passage").nth(1)).toContainText(
     "40:00",
   );
+});
+test("Studio · duels, passages, endurance et sélection des tours", async ({
+  page,
+}) => {
+  await page.click('[data-page="5"]');
+  await expect(page.locator("#rGap")).toBeVisible();
+  await page.fill("#labPace", "4:00");
+  await page.press("#labPace", "Tab");
+  await expect(page.locator("#rGap")).toContainText("retard");
+  await page.selectOption("#courseB", "1");
+  await expect(page.locator("#labPace")).toBeHidden();
+  await page.click("#playRace");
+  await expect(page.locator("#playRace")).toHaveText("Pause");
+  await page.click("#playRace");
+  await page.fill("#position", "4000");
+  await expect(page.locator("#rDistance")).toContainText("km");
+  await page.click('button[data-jump="1000"]');
+  await expect(page.locator("#rDistance")).toHaveText("1 km");
+  const tabs = page.locator(".labNav button");
+  await tabs.nth(1).click();
+  await page.locator(".recordStrip button").nth(5).click();
+  await expect(page.locator(".personalBest")).toContainText("5 km");
+  await page.locator(".leaderRow").first().click();
+  await expect(
+    page.getByText("Meilleurs passages de cette sortie"),
+  ).toBeVisible();
+  await page.keyboard.press("Escape");
+  await tabs.nth(2).click();
+  await page.selectOption("#hrStudy [name=band]", "15");
+  await page.click("#hrStudy button");
+  await expect(page.locator(".scatter")).toBeVisible();
+  await tabs.nth(3).click();
+  await page.selectOption("#courseA", "1");
+  await page.click('[data-rep="odd"]');
+  await expect(page.locator("#reps input:checked")).toHaveCount(6);
+  await page.click("#shareReps");
+  await expect(page.locator("#labReport")).toHaveValue(/1, 3, 5, 7, 9, 11/);
 });

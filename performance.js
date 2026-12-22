@@ -40,7 +40,11 @@ function simulatedSensors(run) {
       0.025 * Math.sin(a * 31);
     const speed = 1000 / avg + 0.16 * Math.sin(a * 7) + 0.12 * Math.cos(a * 24);
     samples.push([
-      run.t * u,
+      run.t *
+        (u +
+          0.025 * Math.sin(a) * Math.cos(run.km) +
+          0.007 * Math.sin(4 * a) +
+          0.003 * Math.sin(8 * a)),
       run.km * u * 1000,
       hr,
       70 + 13 * Math.cos(a * 1.8) + 5 * Math.sin(6 * a),
@@ -66,6 +70,15 @@ function simulatedSensors(run) {
     samples,
     splits,
     heart,
+    laps:
+      run.name === "Fractionné"
+        ? Array.from({ length: 12 }, (_, i) => ({
+            meters: i % 2 ? 200 : 400,
+            seconds: i % 2 ? 85 + i : 91 + i * 0.8,
+            hr: i % 2 ? 142 : 161 + i,
+            gain: i % 3,
+          }))
+        : [],
     maxHr: 158,
     cadence: 85,
     elapsed: run.t + 32,
@@ -247,16 +260,14 @@ async function sensors(r, el) {
     typeof r.external === "string" && /^strava-\d+$/.test(r.external)
       ? r.external.slice(7)
       : null;
-  if (!db.demo && (!id || typeof call !== "function")) {
+  if (!canReplay(r)) {
     el.innerHTML =
       '<small class="note">Les courbes et le tracé sont disponibles pour les sorties synchronisées depuis Strava dans la version privée.</small>';
     return;
   }
   el.innerHTML = "<p>Chargement des données de la sortie…</p>";
   try {
-    const data = db.demo
-      ? simulatedSensors(r)
-      : await call("activity", { external: r.external });
+    const data = await readSession(r);
     if (!el.isConnected || !modal.open) return;
     const { samples, splits, heart } = data;
     const extras = [
@@ -271,6 +282,7 @@ async function sensors(r, el) {
     el.innerHTML =
       (extras.length ? runFigures(extras) : "") +
       '<div class="streams"></div><div class="zones"></div>' +
+      sessionBests(data) +
       workoutLaps(data.laps) +
       showSplits(splits) +
       (id
@@ -302,6 +314,7 @@ function detail(i) {
  ${runFigures(metrics)}${plan ? `<p>Prévu · ${esc(plan.name)} · ${summary(plan)}</p>` : ""}
  ${r.note ? `<p>${esc(r.note)}</p>` : ""}
  ${db.demo ? "" : `<div class="actions"><button onclick="add(${i})">Modifier</button><button id="remove">Supprimer</button></div>`}
+ ${canReplay(r) ? `<div class="detailLab"><button onclick="openStudio(${i})">${icon("play")} Rejouer</button><button onclick="openStudio(${i},3)">Analyser les tours</button></div>` : ""}
  <div id="sensorBody"></div>`,
   );
   modal.className = "analysisDialog";
@@ -624,7 +637,7 @@ function compareRuns() {
      ([label, fn]) => `<small>${label}</small><b>${fn(a)}</b><b>${fn(b)}</b>`,
    )
    .join("")}</div>
- <p>Écart d’allure · ${Math.round(Math.abs(a.t / a.km - b.t / b.km))} s/km</p>`,
+ <p>Écart d’allure · ${Math.round(Math.abs(a.t / a.km - b.t / b.km))} s/km</p>${canReplay(a) && canReplay(b) ? `<button class="primary" onclick="openStudio(${runs.indexOf(a)},0,${runs.indexOf(b)})">Rejouer les deux sorties</button>` : ""}`,
   );
   modal.className = "wide";
 }

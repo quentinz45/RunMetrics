@@ -1,3 +1,4 @@
+import RunMath from "../engine.js";
 // Single-owner installation behind the private Sites access boundary.
 const json = (value, status = 200) =>
   Response.json(value, {
@@ -181,6 +182,7 @@ async function activityDetail(db, save, external) {
       read("cadence", i),
       point?.[0],
       point?.[1],
+      read("moving", i),
     ]);
   }
   const splits = (activity.splits_metric || [])
@@ -201,6 +203,7 @@ async function activityDetail(db, save, external) {
     .filter((l) => l.meters > 0 && l.seconds > 0);
   return json({
     samples,
+    bests: RunMath.bests(series.time?.data, series.distance?.data),
     splits,
     laps,
     heart,
@@ -211,6 +214,60 @@ async function activityDetail(db, save, external) {
   });
 }
 
+// Keep only best times and start distances, never the underlying streams.
+async function indexEfforts(s, limit) {
+  const list = s.runs || [];
+  const ids = new Set(list.map((r) => r.external));
+  const index = (s.efforts ??= {});
+  for (const id of Object.keys(index)) if (!ids.has(id)) delete index[id];
+  const todo = list.filter(
+    (r) => !index[r.external] || index[r.external].stamp !== r.km + "-" + r.t,
+  );
+  s.indexError = null;
+  for (const r of todo.slice(0, limit)) {
+    const id = r.external.slice(7);
+    if (!/^\d+$/.test(id)) continue;
+    try {
+      const url =
+        "https://www.strava.com/api/v3/activities/" +
+        id +
+        "/streams?keys=time,distance&key_by_type=true";
+      const res = await fetch(url, {
+        headers: { Authorization: "Bearer " + s.access },
+        redirect: "manual",
+        signal: AbortSignal.timeout(6000),
+      });
+      if (!res.ok && res.status !== 404)
+        throw new SyncError(
+          res.status === 429
+            ? "Limite Strava atteinte. Réessaie plus tard."
+            : "Lecture des efforts interrompue. Réessaie plus tard.",
+        );
+      const data = res.ok ? await res.json() : {};
+      index[r.external] = {
+        stamp: r.km + "-" + r.t,
+        records: RunMath.bests(data.time?.data, data.distance?.data),
+      };
+    } catch (e) {
+      s.indexError = message(e);
+      break;
+    }
+  }
+}
+function effortStatus(s) {
+  if (!s?.runs) return null;
+  const entries = s.runs.filter(
+    (r) => s.efforts?.[r.external]?.stamp === r.km + "-" + r.t,
+  );
+  return {
+    total: s.runs.length,
+    scanned: entries.length,
+    error: s.indexError,
+    records: Object.fromEntries(
+      entries.map((r) => [r.external, s.efforts[r.external].records]),
+    ),
+  };
+}
 async function activities(db, save) {
   const s = await activeToken(db, save),
     now = Math.floor(Date.now() / 1000);
@@ -318,13 +375,15 @@ function status(db) {
     ]),
   );
 }
-async function update(db, save, force) {
+async function update(db, save, force, scheduled = false) {
   for (const key of ["strava", "nolio"]) {
     const src = db[key];
     if (!src || (!force && Date.now() - (src.at || 0) < 15 * 60000)) continue;
     try {
-      if (key === "strava") src.runs = await activities(db, save);
-      else src.calendar = await planned(src.link);
+      if (key === "strava") {
+        src.runs = await activities(db, save);
+        await indexEfforts(src, scheduled ? 6 : 1);
+      } else src.calendar = await planned(src.link);
       src.at = Date.now();
       src.error = null;
     } catch (e) {
@@ -362,7 +421,7 @@ async function handle(req, env) {
     await save(db);
   }
   if (service) {
-    if (req.method === "POST") await update(db, save, true);
+    if (req.method === "POST") await update(db, save, true, true);
     return json(receipt(db));
   }
   if (db.owner && db.owner !== user) return json({}, 403);
@@ -392,6 +451,20 @@ async function handle(req, env) {
     }
   }
   const body = await req.json();
+  if (path === "/api/efforts") {
+    if (!db.strava?.runs)
+      return json(
+        { error: "Connecte Strava pour calculer tes passages." },
+        400,
+      );
+    const s = await activeToken(db, save);
+    if (Date.now() - (s.lastBatch || 0) < 30000)
+      return json({ error: "Patiente 30 secondes entre deux lots." }, 429);
+    s.lastBatch = Date.now();
+    await indexEfforts(s, 6);
+    await save(db);
+    return json({ efforts: effortStatus(s) });
+  }
   if (path === "/api/activity") return activityDetail(db, save, body.external);
   if (path === "/api/strava/pending") {
     return json({
@@ -434,6 +507,7 @@ async function handle(req, env) {
   } else if (path !== "/api/status") return json({}, 404);
   return json({
     status: status(db),
+    efforts: effortStatus(db.strava),
     runs: db.strava?.runs,
     calendar: db.nolio?.calendar,
   });

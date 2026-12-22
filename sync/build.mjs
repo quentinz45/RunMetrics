@@ -5,6 +5,9 @@ const files = [
   "app.js",
   "coaching.js",
   "performance.js",
+  "studio.js",
+  "studio.css",
+  "engine.js",
   "performance.css",
   "imports.js",
   "readers.min.js",
@@ -53,10 +56,12 @@ mkdirSync("dist/.openai", { recursive: true });
 copyFileSync(".openai/hosting.json", "dist/.openai/hosting.json");
 writeFileSync(
   "dist/server/index.js",
-  readFileSync("sync/service.mjs", "utf8").replace(
-    "export async function api",
-    "async function api",
-  ) +
+  readFileSync("sync/service.mjs", "utf8")
+    .replace(
+      'import RunMath from "../engine.js";',
+      () => readFileSync("engine.js", "utf8").split(/if\s*\(typeof module/)[0],
+    )
+    .replace("export async function api", "async function api") +
     "\nconst assets=" +
     JSON.stringify(assets) +
     ";\n" +

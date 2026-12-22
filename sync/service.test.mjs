@@ -74,7 +74,8 @@ test("Isolation, origine, calendrier borné aux liens prévus", async () => {
 test("Autorisation, rotation du jeton, cache, mise à jour manuelle et tâche sans session", async (t) => {
   const { call, stored } = instance();
   let refreshed = 0,
-    read = 0;
+    read = 0,
+    batches = 0;
   t.mock.method(globalThis, "fetch", async (u, opt) => {
     if (u === link)
       return new Response(
@@ -100,6 +101,13 @@ test("Autorisation, rotation du jeton, cache, mise à jour manuelle et tâche sa
         laps: [{ distance: 400, moving_time: 108, average_heartrate: 152 }],
         description: "private",
       });
+    if (u.startsWith(base + "/streams?keys=time,distance&")) {
+      batches++;
+      return Response.json({
+        time: { data: [0, 20, 40, 60, 80, 100] },
+        distance: { data: [0, 100, 200, 300, 400, 500] },
+      });
+    }
     if (u.startsWith(base + "/streams?"))
       return Response.json({
         time: { data: [0, 1, 2, 4, 50] },
@@ -150,6 +158,15 @@ test("Autorisation, rotation du jeton, cache, mise à jour manuelle et tâche sa
   const detail = await (
     await call("activity", { external: "strava-30" })
   ).json();
+  assert.deepEqual(result.efforts.records["strava-30"][400], {
+    seconds: 80,
+    start: 0,
+  });
+  assert.equal(result.efforts.scanned, 1);
+  assert.equal((await call("efforts", {}, "other")).status, 403);
+  assert.equal((await call("efforts")).status, 200);
+  assert.equal((await call("efforts")).status, 429);
+  assert.equal(detail.samples[2][8], false);
   assert.equal(detail.maxHr, 168);
   assert.equal(detail.splits[0].seconds, 300);
   assert.equal(detail.laps[0].meters, 400);
@@ -172,6 +189,7 @@ test("Autorisation, rotation du jeton, cache, mise à jour manuelle et tâche sa
     );
   const result2 = await job("POST");
   assert.equal(read, 3);
+  assert.equal(batches, 1);
   assert.deepEqual(result2, await job("GET"));
   assert.deepEqual(result2.failed, []);
   assert.equal(result2.runs, undefined);
@@ -181,6 +199,7 @@ test("Autorisation, rotation du jeton, cache, mise à jour manuelle et tâche sa
   }
   await call("disconnect", { source: "strava" });
   assert.equal((await (await call("status")).json()).status.strava, null);
+  assert.equal((await (await call("status")).json()).efforts, null);
 });
 test("Fusion répétée, mise à jour et conservation du ressenti", () => {
   const context = vm.createContext({
@@ -262,4 +281,56 @@ test("Lien Strava dans un onglet indépendant, sans redirection embarquée", () 
   );
   assert.throws(() => ctx.stravaStep("https://other.invalid/oauth/authorize"));
   assert.doesNotMatch(source, /location\.assign\(result\.authorize/);
+});
+test("Lots de six, quota Strava, reprise et disparition d’une activité", async (t) => {
+  const { call } = instance();
+  let rows = Array.from({ length: 15 }, (_, i) => ({
+    id: 100 + i,
+    type: "Run",
+    distance: 1000,
+    moving_time: 260,
+    start_date_local: "2026-03-19T13:00:00Z",
+  }));
+  let limited = true;
+  t.mock.method(globalThis, "fetch", async (u) => {
+    if (u.endsWith("/oauth/token"))
+      return Response.json({
+        access_token: "test",
+        refresh_token: "test",
+        expires_at: Date.now() / 1000 + 3600,
+      });
+    if (u.includes("/athlete/activities?")) return Response.json(rows);
+    if (limited) return new Response("", { status: 429 });
+    return Response.json({
+      time: { data: [0, 20, 40, 60, 80, 100] },
+      distance: { data: [0, 100, 200, 300, 400, 500] },
+    });
+  });
+  const { authorize } = await (await call("strava", strava)).json();
+  await call(
+    "strava/callback?state=" +
+      new URL(authorize).searchParams.get("state") +
+      "&code=test&scope=activity:read",
+    {},
+    "owner",
+    {},
+    "GET",
+  );
+  const first = await (await call("sync")).json();
+  assert.equal(first.runs.length, 15);
+  assert.equal(first.efforts.scanned, 0);
+  assert.match(first.efforts.error, /Limite/);
+  limited = false;
+  const job = () =>
+    call("scheduled", {}, null, { "X-RunMetrics-Task": "update" });
+  await job();
+  const status = async () => (await (await call("status")).json()).efforts;
+  assert.equal((await status()).scanned, 6);
+  assert.equal((await (await call("efforts")).json()).efforts.scanned, 12);
+  rows.shift();
+  await job();
+  const final = await status();
+  assert.equal(final.records["strava-100"], undefined);
+  assert.equal(final.scanned, 14);
+  assert.equal(final.total, 14);
 });
