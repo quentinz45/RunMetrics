@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="fr">
+  <meta charset="utf-8" /><meta
+    name="viewport"
+    content="width=device-width,initial-scale=1"
+  /><title>RunMetrics</title>
+  <link rel="stylesheet" href="style.css" />
+  <header>
+    <div class="wrap flex">
+      <strong
+        ><svg width="37" height="32" viewBox="0 0 40 32" fill="#58efbe">
+          <path d="M0 29 16 3h8L8 29zm13 0L29 3l11 26h-9l-4-11-6 11z" /></svg
+        >Run<span>Metrics</span></strong
+      >
+      <nav>
+        <button onclick="go(0)">Vue d’ensemble</button
+        ><button onclick="go(1)">Activités</button
+        ><button onclick="go(2)">Records</button>
+      </nav>
+      <button class="profile" onclick="settings()" aria-label="Paramètres">
+        <i data-lucide="settings"></i></button
+      ><button class="avatar" onclick="settings()">Q</button>
+    </div>
+  </header>
+  <main class="wrap"></main>
+  <dialog></dialog>
+  <script src="lucide.min.js"></script>
+  <script src="app.js"></script>
+</html>
