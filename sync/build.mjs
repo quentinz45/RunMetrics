@@ -4,6 +4,8 @@ const files = [
   "style.css",
   "app.js",
   "coaching.js",
+  "performance.js",
+  "performance.css",
   "imports.js",
   "readers.min.js",
   "lucide.min.js",

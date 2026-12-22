@@ -46,3 +46,12 @@ Le site statique est prêt à servir. Lancez `python3 -m http.server 8080` dans 
 Avec Node 20 ou plus récent et Python 3, lancez `npm ci`, puis `npm run build` pour reconstruire les lecteurs locaux et leurs licences. Pour exécuter les tests avec des données synthétiques, lancez `npx playwright install chromium` puis `npm test`. La variable CHROMIUM peut désigner un exécutable local.
 
 Police Inter, icônes Lucide et lecteurs de fichiers fournis localement avec leurs licences.
+
+## Analyse et préparation de course
+
+- **Accueil** donne accès à la dernière sortie et à la prochaine séance. Les quatre indicateurs pilotent le graphique de progression.
+- **Activités** permet de filtrer par texte, dates et distance, puis de cocher deux sorties pour comparer les mesures. Les fiches Strava de la version privée demandent les données détaillées à l’ouverture pour les courses encore présentes dans les 180 jours synchronisés. Les fichiers manuels conservent leurs résumés.
+- **Courbes et tracé** utilisent les séries disponibles sur Strava. Le curseur suit la position GPS sur un tracé orienté nord, sans fond de carte ni service tiers. Le graphique est échantillonné à environ 1 200 points. La cadence en pas par minute double les cycles par minute de course fournis par Strava. Les temps de passage suivent les kilomètres de Strava, les tours suivent les découpages du capteur lorsqu’ils sont disponibles. Les coordonnées ne sont conservées ni dans le cache de synchronisation ni dans les sauvegardes.
+- **Zones cardiaques** utilise la FC maximale de vos paramètres, avec des seuils à 60, 70, 80 et 90 %. Le temps mesuré est calculé avant réduction du nombre de points. Les pauses identifiées et les interruptions de mesure de plus de 30 secondes sont exclues. Les signaux de démonstration sont fictifs.
+- **Analyse** présente le volume sur 28 jours, la régularité sur 91 jours et les tendances sur 12 semaines. La charge correspond à la durée en minutes multipliée par l’effort ressenti sur 10. Les séances sans note sont exclues. Cette valeur est un indicateur de suivi à interpréter avec le coach.
+- **Objectifs** calcule les temps de passage à allure constante et les équivalences indicatives de Riegel à partir d’un chrono de compétition. Ces estimations dépendent de la distance, du terrain et de la préparation. La FC maximale et l’objectif de course sont locaux au navigateur et inclus dans la sauvegarde JSON.

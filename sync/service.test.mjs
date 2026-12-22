@@ -92,6 +92,20 @@ test("Autorisation, rotation du jeton, cache, mise à jour manuelle et tâche sa
         expires_at: first ? 1 : Date.now() / 1000 + 3600,
       });
     }
+    const base = "https://www.strava.com/api/v3/activities/30";
+    if (u === base)
+      return Response.json({
+        max_heartrate: 168,
+        splits_metric: [{ distance: 1000, moving_time: 300 }],
+        laps: [{ distance: 400, moving_time: 108, average_heartrate: 152 }],
+        description: "private",
+      });
+    if (u.startsWith(base + "/streams?"))
+      return Response.json({
+        time: { data: [0, 1, 2, 4, 50] },
+        heartrate: { data: [120, 125, 130, 131, 150] },
+        moving: { data: [true, true, false, true, true] },
+      });
     assert.ok(
       u.startsWith("https://www.strava.com/api/v3/athlete/activities?"),
     );
@@ -125,6 +139,23 @@ test("Autorisation, rotation du jeton, cache, mise à jour manuelle et tâche sa
   );
   await call("nolio", { link });
   const result = await (await call("sync")).json();
+  assert.equal(
+    (await call("activity", { external: "strava-999" })).status,
+    404,
+  );
+  assert.equal(
+    (await call("activity", { external: "strava-30" }, "other")).status,
+    403,
+  );
+  const detail = await (
+    await call("activity", { external: "strava-30" })
+  ).json();
+  assert.equal(detail.maxHr, 168);
+  assert.equal(detail.splits[0].seconds, 300);
+  assert.equal(detail.laps[0].meters, 400);
+  assert.deepEqual(detail.heart, { 125: 1, 131: 2 });
+  assert.equal(detail.samples[0][6], null);
+  assert.ok(!JSON.stringify(detail).includes("private"));
   assert.equal(result.runs.length, 1);
   assert.equal(result.runs[0].km, 12.5);
   assert.match(result.calendar, /Seuil/);

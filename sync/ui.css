@@ -85,3 +85,42 @@ code {
 #authStatus:empty {
   display: none;
 }
+#syncPanel {
+  margin-top: 16px;
+  padding: 12px 16px;
+}
+#syncPanel .sync-title b {
+  font-size: 14px;
+}
+#syncPanel .sync-title small {
+  font-size: 13px;
+  margin-top: 3px;
+}
+#syncPanel .actions button {
+  padding: 8px 12px;
+}
+#syncPanel .actions .primary {
+  color: var(--green);
+  background: #173932;
+  border: 1px solid #28564e;
+}
+@media (max-width: 600px) {
+  #syncPanel {
+    gap: 9px;
+    padding: 11px 12px;
+  }
+  #syncPanel .sync-title .icon {
+    width: 24px;
+    height: 24px;
+  }
+  #syncPanel .actions {
+    gap: 6px;
+  }
+  #syncPanel .actions button {
+    font-size: 12px;
+    padding: 9px 5px;
+  }
+  #syncPanel .sync-title small {
+    font-size: 12px;
+  }
+}

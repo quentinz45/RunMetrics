@@ -196,6 +196,14 @@ function report() {
       " / " +
       list.length +
       " séances du plan réalisées",
+    all.filter(effort).length
+      ? "Charge · " +
+        loadFor(all) +
+        " UA sur " +
+        all.filter(effort).length +
+        " sorties notées sur " +
+        all.length
+      : "Charge non renseignée",
     all.length +
       " sorties · " +
       num(km) +

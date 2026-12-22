@@ -110,7 +110,7 @@ async function tokens(app, params) {
     athlete: info.athlete?.id ?? app.athlete,
   };
 }
-async function activities(db, save) {
+async function activeToken(db, save) {
   const s = db.strava,
     now = Math.floor(Date.now() / 1000);
   if (s.expires <= now + 120) {
@@ -123,6 +123,97 @@ async function activities(db, save) {
     );
     await save(db);
   }
+  return s;
+}
+// Retrieve sensor data only for an activity already in this owner's connected feed.
+async function activityDetail(db, save, external) {
+  if (
+    typeof external !== "string" ||
+    !/^strava-\d+$/.test(external) ||
+    !db.strava?.runs?.some((r) => r.external === external)
+  )
+    return json(
+      { error: "Cette sortie n’est pas dans l’historique Strava connecté." },
+      404,
+    );
+  const s = await activeToken(db, save);
+  const url = "https://www.strava.com/api/v3/activities/" + external.slice(7);
+  const options = { headers: { Authorization: "Bearer " + s.access } };
+  const [summary, streams] = await Promise.allSettled([
+    request(url, options).then((r) => r.json()),
+    request(
+      url +
+        "/streams?keys=time,distance,latlng,altitude,velocity_smooth,heartrate,cadence,moving&key_by_type=true",
+      options,
+    ).then((r) => r.json()),
+  ]);
+  if (summary.status === "rejected" && streams.status === "rejected")
+    throw summary.reason;
+  const activity = summary.value || {},
+    series = streams.value || {};
+  const n = series.time?.data?.length || 0;
+  const read = (key, i) =>
+    series[key]?.data?.length === n ? series[key].data[i] : null;
+  const samples = [],
+    heart = {};
+  const step = Math.max(1, Math.ceil(n / 1200));
+  for (let i = 0; i < n; i++) {
+    const hr = read("heartrate", i),
+      t = read("time", i);
+    if (
+      i &&
+      Number.isInteger(hr) &&
+      hr > 0 &&
+      hr < 260 &&
+      read("moving", i) !== false
+    ) {
+      const dt = t - read("time", i - 1);
+      if (dt > 0 && dt <= 30) heart[hr] = (heart[hr] || 0) + dt;
+    }
+    if (i % step && i !== n - 1) continue;
+    const point = read("latlng", i);
+    samples.push([
+      t,
+      read("distance", i),
+      hr,
+      read("altitude", i),
+      read("velocity_smooth", i),
+      read("cadence", i),
+      point?.[0],
+      point?.[1],
+    ]);
+  }
+  const splits = (activity.splits_metric || [])
+    .map((row) => ({
+      meters: row.distance,
+      seconds: row.moving_time || row.elapsed_time,
+      hr: row.average_heartrate,
+      gain: row.elevation_difference,
+    }))
+    .filter((row) => row.meters > 0 && row.seconds > 0);
+  const laps = (activity.laps || [])
+    .map((l) => ({
+      meters: l.distance,
+      seconds: l.moving_time || l.elapsed_time,
+      hr: l.average_heartrate,
+      gain: l.total_elevation_gain,
+    }))
+    .filter((l) => l.meters > 0 && l.seconds > 0);
+  return json({
+    samples,
+    splits,
+    laps,
+    heart,
+    elapsed: activity.elapsed_time,
+    maxHr: activity.max_heartrate,
+    cadence: activity.average_cadence,
+    calories: activity.calories,
+  });
+}
+
+async function activities(db, save) {
+  const s = await activeToken(db, save),
+    now = Math.floor(Date.now() / 1000);
   const after = now - windowSeconds,
     rows = new Map();
   for (let page = 1; page <= 10; page++) {
@@ -301,6 +392,7 @@ async function handle(req, env) {
     }
   }
   const body = await req.json();
+  if (path === "/api/activity") return activityDetail(db, save, body.external);
   if (path === "/api/strava/pending") {
     return json({
       authorize: authorizationURL(db.pending, url.origin),

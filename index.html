@@ -5,6 +5,7 @@
     content="width=device-width,initial-scale=1"
   /><title>RunMetrics</title>
   <link rel="stylesheet" href="style.css" />
+  <link rel="stylesheet" href="performance.css" />
   <link rel="icon" href="favicon.svg" />
   <header>
     <div class="wrap flex">
@@ -13,11 +14,12 @@
           <path d="M0 29 16 3h8L8 29zm13 0L29 3l11 26h-9l-4-11-6 11z" /></svg
         >Run<span>Metrics</span></strong
       >
-      <nav>
-        <button onclick="go(0)">Vue d’ensemble</button
-        ><button onclick="go(1)">Activités</button
-        ><button onclick="go(2)">Records</button>
-        <button onclick="moveWeek(0)">Planning</button>
+      <nav aria-label="Navigation">
+        <button data-page="0" onclick="go(0)"><i data-lucide="layout-dashboard"></i>Accueil</button>
+        <button data-page="1" onclick="go(1)"><i data-lucide="footprints"></i>Activités</button>
+        <button data-page="4" onclick="go(4)"><i data-lucide="chart-no-axes-combined"></i>Analyse</button>
+        <button data-page="2" onclick="go(2)"><i data-lucide="trophy"></i>Objectifs</button>
+        <button data-page="3" onclick="moveWeek(0)"><i data-lucide="calendar-days"></i>Planning</button>
       </nav>
       <button class="profile" onclick="settings()" aria-label="Paramètres">
         <i data-lucide="settings"></i></button
@@ -31,5 +33,6 @@
   <script src="readers.min.js"></script>
   <script src="imports.js"></script>
   <script src="app.js"></script>
+  <script src="performance.js"></script>
   <script src="coaching.js"></script>
 </html>

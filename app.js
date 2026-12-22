@@ -54,6 +54,8 @@ let samples = [];
       ][j],
       date: ago((11 - i) * 7 + Math.floor((j * 7) / count)),
       km: k,
+      hr: 143 + ((i * 3 + j * 5) % 16),
+      rpe: 3 + ((j + i) % 5),
       t: Math.round(k * (281 + ((i * 17 + j * 31) % 65))),
       up: Math.round(k * (3 + ((i * 7) % 11) + j)),
     });
@@ -84,18 +86,23 @@ function save() {
   go(page);
 }
 function go(p) {
+  if (page !== p) window.scrollTo(0, 0);
   page = p;
   runs = [...(db.demo ? samples : db.runs)].sort((a, b) =>
     b.date.localeCompare(a.date),
   );
   document
     .querySelectorAll("nav button")
-    .forEach((el, i) => el.classList.toggle("active", p === i));
+    .forEach((el, i) => el.classList.toggle("active", p === +el.dataset.page));
   main.innerHTML =
     '<div class="top flex"><div><h1>' +
-    ["Tableau de bord", "Mes activités", "Mes records", "Planning du coach"][
-      p
-    ] +
+    [
+      "Tableau de bord",
+      "Mes activités",
+      "Objectifs et records",
+      "Planning du coach",
+      "Analyse de l’entraînement",
+    ][p] +
     "</h1><p>" +
     (db.demo
       ? "Données de démonstration"
@@ -120,11 +127,13 @@ function go(p) {
     `<button onclick="importBox(${p === 3 ? 2 : 0})">${icon("upload")}Importer${p === 3 ? " Nolio" : ""}</button>
     <button class="primary" onclick="${p === 3 ? "planBox()" : "add()"}">${icon("plus")}${p === 3 ? "Planifier" : "Ajouter une sortie"}</button></div>`;
   if (!p) {
+    main.innerHTML += latestBlock();
     dashboard();
-    main.innerHTML += nextSession();
   }
-  if (p === 3) main.innerHTML += planning();
+  if (p === 4) main.innerHTML += insights();
+  else if (p === 3) main.innerHTML += planning();
   else if (p === 2) {
+    main.innerHTML += races();
     main.innerHTML +=
       '<div class="stats">' +
       [
@@ -167,51 +176,37 @@ function go(p) {
         })
         .join("") +
       "</div>";
-  } else
-    main.innerHTML +=
-      '<section class="list"><div class="flex"><h2>' +
-      (p ? "Toutes les sorties" : "Activités récentes") +
-      "</h2>" +
-      (!p
-        ? '<button class="link push" onclick="go(1)">Tout voir ' +
-          icon("arrow-right") +
-          "</button>"
-        : "") +
-      "</div>" +
-      (runs.length
+    initPredictor();
+  } else if (p === 1) {
+    main.innerHTML += "<section>" + historyControls() + "</section>";
+    bindHistory();
+  } else {
+    main.innerHTML += `<section class="list"><div class="flex"><h2>Activités récentes</h2><button class="link push" onclick="go(1)">Tout voir</button></div>${
+      runs.length
         ? runs
-            .slice(0, p ? limit : 3)
-            .map(
-              (r, i) =>
-                '<button class="row" onclick="detail(' +
-                i +
-                ')"><div class="flex"><span class="icon" style="--c:' +
-                colors[i % 4] +
-                '">' +
-                icon("footprints") +
-                "</span><div>" +
-                esc(r.name) +
-                "<small>" +
-                date(r.date, true) +
-                (r.source ? " · " + esc(r.source) : "") +
-                "</small></div></div><div>" +
-                num(r.km) +
-                " km<small>Distance</small></div><div>" +
-                time(r.t) +
-                "<small>Durée</small></div><div>" +
-                time(r.t / r.km, true) +
-                " /km<small>Allure</small></div><div>" +
-                r.up +
-                " m<small>Dénivelé +</small></div>" +
-                icon("chevron-right") +
-                "</button>",
-            )
+            .slice(0, 3)
+            .map((r, i) => runRow(r, i))
             .join("")
-        : "Ajoute ta première sortie pour commencer.") +
-      (p === 1 && runs.length > limit
-        ? `<button onclick="limit+=50;go(1)">Afficher plus (${runs.length - limit} restantes)</button>`
-        : "") +
-      "</section>";
+        : "Ajoute ta première sortie pour commencer."
+    }</section>`;
+  }
+  if (!p)
+    document.querySelectorAll(".stat").forEach((el, i) => {
+      el.setAttribute("role", "button");
+      el.tabIndex = 0;
+      el.setAttribute("aria-pressed", String(i === metric));
+      el.onclick = () => {
+        metric = i;
+        go(0);
+        document.querySelectorAll(".stat")[i].focus({ preventScroll: true });
+      };
+      el.onkeydown = (e) => {
+        if (e.key === "Enter" || e.key === " ") {
+          e.preventDefault();
+          el.click();
+        }
+      };
+    });
   lucide.createIcons();
 }
 function totals(list) {
@@ -428,8 +423,10 @@ function openBox(title, body) {
 function settings() {
   openBox(
     "Paramètres",
-    '<form onsubmit="event.preventDefault();db.goal=+this.goal.value;save()"><label>Objectif sur 7 jours (km)<input name="goal" type="number" step=".1" min=".1" required value="' +
+    '<form onsubmit="event.preventDefault();db.goal=+this.goal.value;db.maxHr=+this.elements.maxHr.value||undefined;save()"><label>Objectif sur 7 jours (km)<input name="goal" type="number" step=".1" min=".1" required value="' +
       db.goal +
+      '"></label><label>FC maximale (bpm)<input type="number" placeholder="Pour les zones cardiaques" min="100" max="250" name="maxHr" value="' +
+      (validMax(db.maxHr) ? db.maxHr : "") +
       '"></label><button class="primary">Enregistrer</button></form><button onclick="db.demo=!db.demo;save()">' +
       (db.demo ? "Afficher mes données" : "Voir la démonstration") +
       '</button><p>Les données personnelles restent dans ce navigateur. La démonstration est séparée.</p><button onclick="download()">Exporter mes données (JSON)</button><label>Restaurer une sauvegarde<input type="file" accept=".json" onchange="restore(this.files[0])"></label>',
@@ -439,7 +436,15 @@ function download() {
   let a = document.createElement("a");
   a.href = URL.createObjectURL(
     new Blob(
-      [JSON.stringify({ runs: db.runs, plans: db.plans, goal: db.goal })],
+      [
+        JSON.stringify({
+          runs: db.runs,
+          plans: db.plans,
+          goal: db.goal,
+          race: db.race,
+          maxHr: db.maxHr,
+        }),
+      ],
       { type: "application/json" },
     ),
   );
@@ -456,6 +461,8 @@ async function restore(file) {
       plans = legacy ? db.plans : data.plans,
       goal = legacy ? db.goal : data.goal;
     if (
+      (data.race != null && !validRace(data.race)) ||
+      (data.maxHr != null && !validMax(data.maxHr)) ||
       !Array.isArray(rows) ||
       !rows.every(validRun) ||
       !Array.isArray(plans) ||
@@ -478,45 +485,16 @@ async function restore(file) {
       }));
       db.plans = plans;
       db.goal = goal;
+      if (!legacy) {
+        db.race = data.race;
+        db.maxHr = data.maxHr;
+      }
       db.demo = false;
       save();
     }
   } catch {
     alert("Sauvegarde invalide.");
   }
-}
-function detail(i) {
-  let r = runs[i];
-  openBox(
-    esc(r.name),
-    "<p>" +
-      date(r.date, true) +
-      "</p><p>" +
-      num(r.km) +
-      " km · " +
-      time(r.t) +
-      " " +
-      pad(Math.round(r.t) % 60) +
-      "s · " +
-      time(r.t / r.km, true) +
-      " /km</p><p>Dénivelé positif · " +
-      r.up +
-      " m</p>" +
-      `<p>${esc(r.source || "Saisie manuelle")}${bpm(r.hr) ? " · FC moyenne " + bpm(r.hr) + " bpm" : ""}${r.rpe ? " · Effort " + esc(r.rpe) + "/10" : ""}</p>${r.note ? "<p>" + esc(r.note) + "</p>" : ""}` +
-      (db.demo
-        ? "<p>Sortie de démonstration</p>"
-        : '<button onclick="add(' +
-          i +
-          ')">Modifier</button><button id="remove">Supprimer</button>'),
-  );
-  if (!db.demo)
-    $("#remove").onclick = () => {
-      if (confirm("Supprimer cette sortie ?")) {
-        db.runs.splice(db.runs.indexOf(r), 1);
-        for (const p of db.plans) if (p.runId === r.id) delete p.runId;
-        save();
-      }
-    };
 }
 function add(index) {
   let r = runs[index] || {};
@@ -575,7 +553,10 @@ function add(index) {
     };
     if (!validRun(item)) return alert("Vérifie les champs.");
     if (r.name) {
-      db.runs[db.runs.indexOf(r)] = item;
+      const current = db.runs.findIndex((run) => run.id === r.id);
+      if (current < 0)
+        return alert("Cette activité a changé. Rouvre la fiche.");
+      db.runs[current] = item;
       if (r.date !== item.date)
         for (const p of db.plans) if (p.runId === r.id) delete p.runId;
     } else db.runs.push(item);

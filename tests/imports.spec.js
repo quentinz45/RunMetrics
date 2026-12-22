@@ -59,7 +59,7 @@ test.beforeEach(async ({ page }) => {
     throw err;
   });
   await page.goto("/");
-  await expect(page.locator(".next")).toBeVisible();
+  await expect(page.locator(".next:not(.raceNext)")).toBeVisible();
 });
 test("Garmin FIT, ZIP, puis Strava en doublon", async ({ page }) => {
   await upload(page, 1, "export.zip", zipSync({ "activity.fit": session() }));
@@ -154,7 +154,7 @@ test("Saisie et association manuelle, sauvegarde ancienne", async ({
 test("Mobile et bureau", async ({ page }) => {
   for (const width of [320, 390, 768, 1024, 1440]) {
     await page.setViewportSize({ width, height: 810 });
-    for (const i of [0, 1, 2, 3]) {
+    for (const i of [0, 1, 2, 3, 4]) {
       await page.locator("nav button").nth(i).click();
       expect(await page.evaluate(() => document.body.scrollWidth)).toBe(width);
     }
@@ -202,4 +202,50 @@ test("Import invalide et calendrier sans heure", async ({ page }) => {
     date: "2024-06-02",
     t: 0,
   });
+});
+test("Tracé lié aux courbes, zones et temps de passage", async ({ page }) => {
+  await page.click(".latest");
+  await expect(page.locator("#bins .zoneLine")).toHaveCount(5);
+  await expect(page.locator(".splitRow")).toHaveCount(11);
+  const x = await page.locator("#pin").getAttribute("cx");
+  await page.locator(".sensorPlot input").fill("120");
+  await expect(page.locator("#pin")).not.toHaveAttribute("cx", x);
+  await page.locator(".sensorPlot select").selectOption({ label: "Allure" });
+  await expect(page.locator("#reading")).toContainText("/km");
+  await page.fill("#zones input", "185");
+  await page.click("#zones button");
+  expect((await state(page)).maxHr).toBe(185);
+});
+test("Sélection d'une semaine, recherche et comparaison", async ({ page }) => {
+  await page.click('[data-page="4"]');
+  await page.locator(".weekBars button").first().click();
+  await expect(page.locator(".weekBars button").first()).toHaveAttribute(
+    "aria-pressed",
+    "true",
+  );
+  await page.click('[data-page="1"]');
+  await page.fill("#findRun", "fractionne");
+  await page.locator(".pick").first().check();
+  await page.locator(".pick").nth(1).check();
+  await page.click("#compareRuns");
+  await expect(page.locator(".duel")).toContainText("Fractionné");
+});
+test("Objectif, prédiction et persistance", async ({ page }) => {
+  await page.click(".raceNext");
+  await page.fill("#raceForm [name=title]", "Mon 10 km");
+  await page.fill("#raceForm [name=date]", "2030-01-05");
+  await page.fill("#raceForm [name=time]", "0:50:00");
+  await page.click("#raceForm .primary");
+  await page.reload();
+  await expect(page.locator(".raceNext")).toContainText("5:00 /km");
+  await page.click(".raceNext");
+  await page.click(".racePanel summary");
+  await expect(page.locator(".racePanel .passage").last()).toContainText(
+    "50:00",
+  );
+  await page.fill("#predictor [name=time]", "0:40:00");
+  await page.click("#predictor button");
+  await expect(page.locator("#estimates .passage").nth(1)).toContainText(
+    "40:00",
+  );
 });
