@@ -441,16 +441,20 @@ function sessionBests(data) {
    .join("")}
  <small>Temps écoulé estimé sur la distance complète, pauses comprises. Les coupures de mesure de plus de 30 secondes sont exclues.</small></details>`;
 }
+let recordYear = "";
 function recordRoom(panel) {
   const index = db.demo ? demoRecords() : effortIndex;
   if (!index?.total) {
     panel.innerHTML =
-      "<section><h2>Meilleurs passages sur 180 jours</h2><p>Connecte puis synchronise Strava pour analyser les temps relevés pendant les courses. Une distance et une durée totales ne suffisent pas à reconstituer les passages.</p></section>";
+      "<section><h2>Meilleurs passages</h2><p>Connecte puis synchronise Strava pour analyser les temps relevés pendant les courses. Une distance et une durée totales ne suffisent pas à reconstituer les passages.</p></section>";
     return;
   }
-  const list = runs
+  const indexed = runs
     .map((r, i) => ({ r, i, records: index.records[runKey(r)] }))
     .filter((x) => x.records);
+  const years = [...new Set(indexed.map((x) => x.r.date.slice(0, 4)))];
+  if (!years.includes(recordYear)) recordYear = "";
+  const list = indexed.filter((x) => x.r.date.startsWith(recordYear));
   const efforts = (d) =>
     list
       .filter((x) => x.records[d])
@@ -460,9 +464,10 @@ function recordRoom(panel) {
   const winner = ranking[0];
   const all = RunMath.distances.map((m) => [m, efforts(m)[0]]);
   const selected = distanceText(recordDistance);
-  panel.innerHTML = `<section class="indexStatus"><div><h2>Meilleurs passages · 180 jours</h2><p>${index.scanned} / ${index.total} sorties examinées · ${list.filter((x) => Object.keys(x.records).length).length} avec passage mesuré</p></div>
+  panel.innerHTML = `<section class="indexStatus"><div><h2>Meilleurs passages</h2><p>${index.scanned} / ${index.total} sorties examinées · ${indexed.filter((x) => Object.keys(x.records).length).length} avec passage mesuré</p></div>
+ <select id="recordYear" aria-label="Année des passages"><option value="">Tout l’historique</option>${years.map((y) => `<option ${recordYear === y ? "selected" : ""}>${y}</option>`).join("")}</select>
  ${index.total > index.scanned ? '<button id="scanMore">Analyser le lot suivant</button>' : ""}
- <small id="scanInfo" class="${index.error ? "warn" : ""}">${esc(index.error || (index.scanned < index.total ? "Les synchronisations toutes les 8 h traitent jusqu’à six sorties de plus. Tu peux aussi avancer manuellement." : "Temps écoulé sur une portion continue, même au milieu d’une sortie plus longue."))}</small></section>
+ <small id="scanInfo" class="${index.error ? "warn" : ""}">${esc(index.error || (index.scanned < index.total ? "Les synchronisations toutes les 8 h traitent jusqu’à 24 sorties de plus. Tu peux aussi avancer manuellement." : "Temps écoulé sur une portion continue, même au milieu d’une sortie plus longue."))}</small></section>
  <div class="recordStrip">${all.map(([m, v]) => `<button aria-pressed="${m === recordDistance}" onclick="recordDistance=${m};studioStart()"><small>${distanceText(m)}</small><b>${v ? clockTime(v.seconds) : "—"}</b></button>`).join("")}</div>
  ${
    winner
@@ -473,6 +478,10 @@ function recordRoom(panel) {
  <p>Un seul passage par sortie. Le chrono est estimé par interpolation entre les points de la montre. Il inclut les pauses mais exclut les portions traversant un trou de mesure de plus de 30 secondes.</p><small>La distance entière doit avoir été enregistrée. Un 4,99 km ne compte pas comme un 5 km. Les résultats peuvent donc différer des temps officiels.</small></section></div>`
      : "<section>Aucun passage complet sur cette distance dans les données analysées.</section>"
  }`;
+  $("#recordYear").onchange = (e) => {
+    recordYear = e.target.value;
+    recordRoom(panel);
+  };
   if ($("#raceBest"))
     $("#raceBest").onclick = () => openStudio(winner.i, 0, ranking[1].i);
   const scan = $("#scanMore");
@@ -498,20 +507,22 @@ let hrCenter = null,
   periodDays = 28,
   terrainLimit = 15,
   minDuration = 20;
+let studyEnd = null;
 function enduranceRoom(panel) {
-  const recent = inPeriod(0, 179).filter((r) => bpm(r.hr));
+  const recent = runs.filter((r) => bpm(r.hr));
   const typical = Math.round(RunMath.median(recent.map((r) => r.hr)) || 145);
   if (!hrCenter) hrCenter = typical;
   panel.innerHTML = `<section class="endurance"><h2>Est-ce que je cours plus vite à cardio comparable ?</h2>
- <p>Compare la médiane des allures de tes sorties dans deux périodes consécutives. La cible initiale est la médiane des fréquences cardiaques moyennes sur 180 jours, ou 145 bpm sans donnée.</p>
+ <p>Compare la médiane des allures de tes sorties dans deux périodes consécutives. La cible initiale est la médiane des fréquences cardiaques moyennes de tout ton historique, ou 145 bpm sans donnée.</p>
  <form id="hrStudy">
+ <label>Fin de période<input type="date" name="until" required max="${ago(0)}" value="${studyEnd || ago(0)}"></label>
  <label>Centre (bpm)<input type="number" min="45" max="240" required value="${hrCenter}" name="center"></label>
  ${[
    ["Fenêtre", "band", [3, 5, 8, 10, 15], hrBand, (v) => "± " + v + " bpm"],
    [
      "Périodes",
      "period",
-     [14, 28, 42, 60, 90],
+     [14, 28, 42, 60, 90, 182, 365],
      periodDays,
      (v) => "2 × " + v + " jours",
    ],
@@ -538,9 +549,12 @@ function enduranceRoom(panel) {
  <button class="primary">Comparer</button></form></section>
  <div id="studyResults"></div>`;
   function render() {
+    const shift = studyEnd
+      ? Math.round((Date.parse(ago(0)) - Date.parse(studyEnd)) / 86400000)
+      : 0;
     const periods = [
-      inPeriod(periodDays, periodDays * 2 - 1),
-      inPeriod(0, periodDays - 1),
+      inPeriod(shift + periodDays, shift + periodDays * 2 - 1),
+      inPeriod(shift, shift + periodDays - 1),
     ].map((rows, i) => {
       const items = rows.filter(
         (r) =>
@@ -553,8 +567,8 @@ function enduranceRoom(panel) {
         items,
         pace: RunMath.median(items.map((r) => r.t / r.km)),
         hr: RunMath.median(items.map((r) => r.hr)),
-        from: ago(periodDays * (2 - i) - 1),
-        to: ago(periodDays * (1 - i)),
+        from: ago(shift + periodDays * (2 - i) - 1),
+        to: ago(shift + periodDays * (1 - i)),
       };
     });
     const [old, now] = periods,
@@ -564,7 +578,7 @@ function enduranceRoom(panel) {
       ? "Moins de trois sorties dans au moins une période. Élargis la fenêtre ou la période pour comparer."
       : delta === 0
         ? "Allure médiane stable à la seconde près."
-        : `Sur les ${periodDays} derniers jours, ton allure médiane est ${Math.abs(delta)} s/km plus ${delta > 0 ? "lente" : "rapide"} dans la plage ${hrCenter - hrBand}–${hrCenter + hrBand} bpm.`;
+        : `Du ${date(now.from, true)} au ${date(now.to, true)}, ton allure médiane est ${Math.abs(delta)} s/km plus ${delta > 0 ? "lente" : "rapide"} dans la plage ${hrCenter - hrBand}–${hrCenter + hrBand} bpm.`;
     const all = periods.flatMap((p) => p.items);
     const speeds = all.map((r) => r.t / r.km),
       lo = Math.min(...speeds),
@@ -585,11 +599,12 @@ function enduranceRoom(panel) {
  }
  <p class="verdict">${statement}</p>
  <small>Chaque point ouvre une séance. Les traits horizontaux indiquent les médianes. Ce filtre ne corrige ni la météo, ni la fatigue, ni les différences de parcours. Un D+ manquant vaut zéro dans les résumés.</small></section>
- <div class="periods">${periods.map((p, i) => `<section class="h${i}"><small>${date(p.from)} – ${date(p.to)}</small><h2>${paceText(p.pace)}</h2><p>${p.items.length} sorties · FC médiane ${p.hr ? num(p.hr) + " bpm" : "—"}</p><div class="leaderboard">${p.items.map((r) => compactRun(r)).join("")}</div></section>`).join("")}</div>`;
+ <div class="periods">${periods.map((p, i) => `<section class="h${i}"><small>${date(p.from, true)} – ${date(p.to, true)}</small><h2>${paceText(p.pace)}</h2><p>${p.items.length} sorties · FC médiane ${p.hr ? num(p.hr) + " bpm" : "—"}</p><div class="leaderboard">${p.items.map((r) => compactRun(r)).join("")}</div></section>`).join("")}</div>`;
   }
   $("#hrStudy").onsubmit = (e) => {
     e.preventDefault();
     const form = new FormData(e.target);
+    studyEnd = form.get("until");
     [hrCenter, hrBand, periodDays, terrainLimit, minDuration] = [
       "center",
       "band",

@@ -326,8 +326,7 @@ function graph(data, i, big = false) {
   );
 }
 function dashboard() {
-  const range = (a, b) =>
-    runs.filter((r) => r.date >= ago(b - 1) && r.date <= ago(a));
+  const range = (a, b) => inPeriod(a, b - 1);
   let n = weeks * 7,
     total = totals(range(0, n)),
     prior = totals(range(n, 2 * n));

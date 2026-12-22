@@ -18,7 +18,7 @@ const enc = new TextEncoder();
 const bytes = (s) => Uint8Array.from(atob(s), (x) => x.charCodeAt(0));
 const idHeader = "oai-authenticated-user-id";
 const keyName = "runmetrics/v1";
-const windowSeconds = 180 * 86400;
+
 class SyncError extends Error {}
 const message = (e) =>
   e instanceof SyncError
@@ -224,7 +224,9 @@ async function indexEfforts(s, limit) {
     (r) => !index[r.external] || index[r.external].stamp !== r.km + "-" + r.t,
   );
   s.indexError = null;
+  const deadline = Date.now() + 12000;
   for (const r of todo.slice(0, limit)) {
+    if (Date.now() > deadline) break;
     const id = r.external.slice(7);
     if (!/^\d+$/.test(id)) continue;
     try {
@@ -268,19 +270,24 @@ function effortStatus(s) {
     ),
   };
 }
-async function activities(db, save) {
-  const s = await activeToken(db, save),
-    now = Math.floor(Date.now() / 1000);
-  const after = now - windowSeconds,
-    rows = new Map();
-  for (let page = 1; page <= 10; page++) {
-    const url =
-      "https://www.strava.com/api/v3/athlete/activities?per_page=200&page=" +
-      page +
-      "&after=" +
-      after;
+// A stable upper bound keeps new uploads from shifting subsequent pages.
+// Keep old rows until Strava actually returns an empty page, even after a short one.
+async function activities(db, save, full) {
+  const s = await activeToken(db, save);
+  const rows = new Map((s.runs || []).map((r) => [r.external, r]));
+  if (!s.scan && (full || !s.historyAt))
+    s.scan = { before: Math.floor(Date.now() / 1000) + 1, page: 1, seen: [] };
+  const scan = s.scan;
+  const seen = new Set(scan?.seen);
+  async function page(number, before) {
+    const url = new URL("https://www.strava.com/api/v3/athlete/activities");
+    url.searchParams.set("per_page", "200");
+    url.searchParams.set("page", number);
+    if (before) url.searchParams.set("before", before);
     const list = await (
-      await request(url, { headers: { Authorization: "Bearer " + s.access } })
+      await request(url.href, {
+        headers: { Authorization: "Bearer " + s.access },
+      })
     ).json();
     if (!Array.isArray(list)) throw Error();
     for (const a of list) {
@@ -288,13 +295,20 @@ async function activities(db, save) {
         !["Run", "TrailRun", "VirtualRun"].includes(a.sport_type || a.type) ||
         !a.id ||
         !(a.distance >= 10) ||
-        (a.moving_time || a.elapsed_time) < 1
+        !((a.moving_time || a.elapsed_time) >= 1)
       )
         continue;
-      rows.set(a.id, {
-        external: "strava-" + a.id,
-        name: String(a.name || "Course à pied").slice(0, 150),
-        date: a.start_date_local.slice(0, 10),
+      const date = (a.start_date_local || a.start_date || "").slice(0, 10);
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) continue;
+      const external = "strava-" + a.id;
+      seen.add(external);
+      rows.set(external, {
+        external,
+        name:
+          String(a.name || "Course à pied")
+            .trim()
+            .slice(0, 150) || "Course à pied",
+        date,
         km: Math.round(a.distance / 10) / 100,
         t: Math.round(a.moving_time || a.elapsed_time),
         up: Math.max(0, Math.round(a.total_elevation_gain || 0)),
@@ -302,11 +316,36 @@ async function activities(db, save) {
         source: "Strava",
       });
     }
-    if (list.length < 200) return [...rows.values()];
+    return list.length;
   }
-  throw new SyncError(
-    "Historique trop volumineux pour une mise à jour complète.",
-  );
+  try {
+    // Always refresh new activities while backfilling the archive.
+    if (!scan || scan.page > 1) await page(1);
+    if (!scan) return;
+    const deadline = Date.now() + 14000;
+    for (let i = 0; i < 10 && Date.now() < deadline; i++) {
+      if (!(await page(scan.page, scan.before))) {
+        for (const key of rows.keys()) if (!seen.has(key)) rows.delete(key);
+        s.historyAt = Date.now();
+        delete s.scan;
+        break;
+      }
+      scan.page++;
+    }
+  } finally {
+    // update() persists progress even when a later page hits a quota or times out.
+    if (s.scan) s.scan.seen = [...seen];
+    s.runs = [...rows.values()].sort((a, b) => b.date.localeCompare(a.date));
+  }
+}
+function historyStatus(s) {
+  if (!s) return null;
+  return {
+    count: s.runs?.length || 0,
+    oldest: s.runs?.at(-1)?.date || null,
+    complete: !!s.historyAt && !s.scan,
+    pages: s.scan ? s.scan.page - 1 : null,
+  };
 }
 function calendarURL(value) {
   if (
@@ -371,18 +410,30 @@ function status(db) {
   return Object.fromEntries(
     ["strava", "nolio"].map((k) => [
       k,
-      db[k] ? { at: db[k].at || null, error: db[k].error || null } : null,
+      db[k]
+        ? {
+            at: db[k].at || null,
+            error: db[k].error || null,
+            ...(k === "strava" ? { history: historyStatus(db[k]) } : {}),
+          }
+        : null,
     ]),
   );
 }
 async function update(db, save, force, scheduled = false) {
   for (const key of ["strava", "nolio"]) {
     const src = db[key];
-    if (!src || (!force && Date.now() - (src.at || 0) < 15 * 60000)) continue;
+    if (!src) continue;
+    const migrate = key === "strava" && !src.historyAt && !src.scan;
+    if (!force && !migrate && Date.now() - (src.at || 0) < 15 * 60000) continue;
     try {
       if (key === "strava") {
-        src.runs = await activities(db, save);
-        await indexEfforts(src, scheduled ? 6 : 1);
+        await activities(
+          db,
+          save,
+          force || Date.now() - (src.historyAt || 0) >= 8 * 3600000,
+        );
+        await indexEfforts(src, scheduled ? 24 : 1);
       } else src.calendar = await planned(src.link);
       src.at = Date.now();
       src.error = null;
@@ -395,6 +446,7 @@ async function update(db, save, force, scheduled = false) {
 }
 const receipt = (db) => ({
   checked: db.checked || null,
+  historyComplete: historyStatus(db.strava)?.complete ?? false,
   sources: Object.keys(status(db)).filter((k) => db[k]),
   failed: Object.keys(status(db)).filter((k) => db[k]?.error),
 });

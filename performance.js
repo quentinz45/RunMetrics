@@ -337,8 +337,11 @@ function detail(i) {
 const effort = (r) => Number.isInteger(r.rpe) && r.rpe >= 1 && r.rpe <= 10;
 const loadFor = (list) =>
   Math.round(list.filter(effort).reduce((s, r) => s + (r.t * r.rpe) / 60, 0));
-const inPeriod = (a, b) =>
-  runs.filter((r) => r.date >= ago(b) && r.date <= ago(a));
+const inPeriod = (a, b) => {
+  const from = ago(b),
+    to = ago(a);
+  return runs.filter((r) => r.date >= from && r.date <= to);
+};
 let analysisMetric = 0,
   selectedWeek = 0;
 function weekSummary(index) {
@@ -581,10 +584,12 @@ function latestBlock() {
 let filter = { text: "", distance: "", order: "date", start: "", end: "" },
   comparison = [];
 function historyControls() {
-  return `<div class="historyFilters">
+  const years = [...new Set(runs.map((r) => r.date.slice(0, 4)))];
+  return `<div class="yearBar"><label>Historique <select id="yearFilter" aria-label="Année des activités"><option value="">Toutes les années</option><option value="custom" hidden>Dates choisies</option>${years.map((y) => `<option value="${y}">${y}</option>`).join("")}</select></label>
+  ${runs.length ? `<small>Du ${date(runs.at(-1).date, true)} au ${date(runs[0].date, true)}</small>` : ""}</div><div class="historyFilters">
  <input id="findRun" type="search" placeholder="Rechercher une sortie" aria-label="Rechercher une sortie" value="${esc(filter.text)}">
  <select aria-label="Distance" id="kmFilter"><option value="">Toute distance</option><option value="5">Moins de 5 km</option><option value="10">5 à moins de 10 km</option><option value="20">10 à moins de 20 km</option><option value="long">20 km et plus</option></select>
- <select aria-label="Trier par" id="sort"><option value="date">Plus récentes</option><option value="km">Plus longues</option><option value="t">Durée décroissante</option><option value="pace">Meilleure allure</option></select>
+ <select aria-label="Trier par" id="sort"><option value="date">Plus récentes</option><option value="oldest">Plus anciennes</option><option value="km">Plus longues</option><option value="t">Durée décroissante</option><option value="pace">Meilleure allure</option></select>
  <label>Du<input type="date" id="from" value="${filter.start}"></label><label>Au<input type="date" id="to" value="${filter.end}"></label>
  <button class="link" onclick="resetSearch()">Réinitialiser</button></div>
  <div class="compareBar"><small id="found"></small><button class="link" id="compareRuns" onclick="compareRuns()"></button></div><div id="results"></div>`;
@@ -646,6 +651,13 @@ function bindHistory() {
   $("#kmFilter").value = filter.distance;
   $("#sort").value = filter.order;
   function show() {
+    const year = filter.start.slice(0, 4);
+    $("#yearFilter").value =
+      filter.start === year + "-01-01" && filter.end === year + "-12-31"
+        ? year
+        : filter.start || filter.end
+          ? "custom"
+          : "";
     const q = clean(filter.text);
     const selected = runs
       .map((r, i) => ({ r, i }))
@@ -662,9 +674,11 @@ function bindHistory() {
       );
     if (filter.order !== "date")
       selected.sort(({ r: a }, { r: b }) =>
-        filter.order === "pace"
-          ? a.t / a.km - b.t / b.km
-          : b[filter.order] - a[filter.order],
+        filter.order === "oldest"
+          ? a.date.localeCompare(b.date)
+          : filter.order === "pace"
+            ? a.t / a.km - b.t / b.km
+            : b[filter.order] - a[filter.order],
       );
     const sum = totals(selected.map((o) => o.r));
     comparison = comparison.filter((r) => selected.some((o) => o.r === r));
@@ -686,6 +700,13 @@ function bindHistory() {
     lucide.createIcons();
     compareButton();
   }
+  $("#yearFilter").onchange = (e) => {
+    const year = e.target.value;
+    $("#from").value = filter.start = year ? year + "-01-01" : "";
+    $("#to").value = filter.end = year ? year + "-12-31" : "";
+    limit = 50;
+    show();
+  };
   for (const [id, key] of Object.entries({
     findRun: "text",
     kmFilter: "distance",

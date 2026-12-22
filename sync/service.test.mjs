@@ -117,6 +117,7 @@ test("Autorisation, rotation du jeton, cache, mise à jour manuelle et tâche sa
     assert.ok(
       u.startsWith("https://www.strava.com/api/v3/athlete/activities?"),
     );
+    if (new URL(u).searchParams.get("page") !== "1") return Response.json([]);
     read++;
     return Response.json([
       { id: 29, type: "Ride" },
@@ -193,6 +194,7 @@ test("Autorisation, rotation du jeton, cache, mise à jour manuelle et tâche sa
   assert.deepEqual(result2, await job("GET"));
   assert.deepEqual(result2.failed, []);
   assert.equal(result2.runs, undefined);
+  assert.equal(result2.historyComplete, true);
   for (const secret of ["access-value", "changed", link, strava.secret]) {
     assert.equal(stored().includes(secret), false);
     assert.equal(JSON.stringify(result).includes(secret), false);
@@ -230,6 +232,17 @@ test("Fusion répétée, mise à jour et conservation du ressenti", () => {
   assert.equal(data.runs.length, 1);
   assert.equal(data.runs[0].rpe, 5);
   assert.equal(data.plans.length, 1);
+  data.runs.push(
+    { external: "strava-9", date: "2008-05-01" },
+    { external: "strava-3", date: "2012-01-01", note: "Ma première course" },
+  );
+  result.status = { strava: { history: { complete: false } } };
+  merge();
+  assert.equal(data.runs.length, 3);
+  result.status.strava.history.complete = true;
+  merge();
+  assert.equal(data.runs.length, 2);
+  assert.equal(data.runs[1].note, "Ma première course");
 });
 
 test("Reprise Strava dans un autre onglet et expiration après dix minutes", async (t) => {
@@ -284,7 +297,7 @@ test("Lien Strava dans un onglet indépendant, sans redirection embarquée", () 
 });
 test("Lots de six, quota Strava, reprise et disparition d’une activité", async (t) => {
   const { call } = instance();
-  let rows = Array.from({ length: 15 }, (_, i) => ({
+  let rows = Array.from({ length: 35 }, (_, i) => ({
     id: 100 + i,
     type: "Run",
     distance: 1000,
@@ -299,7 +312,10 @@ test("Lots de six, quota Strava, reprise et disparition d’une activité", asyn
         refresh_token: "test",
         expires_at: Date.now() / 1000 + 3600,
       });
-    if (u.includes("/athlete/activities?")) return Response.json(rows);
+    if (u.includes("/athlete/activities?"))
+      return Response.json(
+        new URL(u).searchParams.get("page") === "1" ? rows : [],
+      );
     if (limited) return new Response("", { status: 429 });
     return Response.json({
       time: { data: [0, 20, 40, 60, 80, 100] },
@@ -317,7 +333,7 @@ test("Lots de six, quota Strava, reprise et disparition d’une activité", asyn
     "GET",
   );
   const first = await (await call("sync")).json();
-  assert.equal(first.runs.length, 15);
+  assert.equal(first.runs.length, 35);
   assert.equal(first.efforts.scanned, 0);
   assert.match(first.efforts.error, /Limite/);
   limited = false;
@@ -325,12 +341,79 @@ test("Lots de six, quota Strava, reprise et disparition d’une activité", asyn
     call("scheduled", {}, null, { "X-RunMetrics-Task": "update" });
   await job();
   const status = async () => (await (await call("status")).json()).efforts;
-  assert.equal((await status()).scanned, 6);
-  assert.equal((await (await call("efforts")).json()).efforts.scanned, 12);
+  assert.equal((await status()).scanned, 24);
+  assert.equal((await (await call("efforts")).json()).efforts.scanned, 30);
   rows.shift();
   await job();
   const final = await status();
   assert.equal(final.records["strava-100"], undefined);
-  assert.equal(final.scanned, 14);
-  assert.equal(final.total, 14);
+  assert.equal(final.scanned, 34);
+  assert.equal(final.total, 34);
+});
+test("Historique complet sur plusieurs lots, quota en cours de lecture et ajout récent", async (t) => {
+  const { call } = instance();
+  const run = (id, date = "2014-06-05") => ({
+    id,
+    sport_type: "Run",
+    distance: 8000,
+    moving_time: 2200,
+    start_date_local: date + "T09:00:00Z",
+  });
+  let cutoff,
+    fail = true,
+    seen = [];
+  t.mock.method(globalThis, "fetch", async (u) => {
+    if (u.endsWith("/oauth/token"))
+      return Response.json({
+        access_token: "test",
+        refresh_token: "test",
+        expires_at: Date.now() / 1000 + 3600,
+      });
+    if (u.includes("/streams?")) return Response.json({});
+    const p = new URL(u).searchParams;
+    assert.equal(p.has("after"), false);
+    assert.equal(p.get("per_page"), "200");
+    if (!p.has("before")) return Response.json([run(3000, "2026-04-04")]);
+    cutoff ??= p.get("before");
+    assert.equal(p.get("before"), cutoff);
+    const page = Number(p.get("page"));
+    seen.push(page);
+    if (page === 3 && fail) {
+      fail = false;
+      return new Response("", { status: 429 });
+    }
+    if (page === 14) return Response.json([]);
+    if (page === 13) return Response.json([run(1), run(2500, "2009-01-03")]);
+    if (page === 4) return Response.json([{ ...run(800), sport_type: "Ride" }]);
+    return Response.json(
+      Array.from({ length: 200 }, (_, i) => run((page - 1) * 200 + i + 1)),
+    );
+  });
+  const { authorize } = await (await call("strava", strava)).json();
+  await call(
+    "strava/callback?state=" +
+      new URL(authorize).searchParams.get("state") +
+      "&code=test&scope=activity:read",
+    {},
+    "owner",
+    {},
+    "GET",
+  );
+  const sync = async () => await (await call("sync", { force: true })).json();
+  const first = await sync();
+  assert.equal(first.status.strava.history.complete, false);
+  assert.match(first.status.strava.error, /Limite/);
+  assert.equal(first.runs.length, 400);
+  const mid = await sync();
+  assert.equal(mid.status.strava.history.complete, false);
+  assert.equal(mid.status.strava.history.pages, 12);
+  const last = await sync();
+  assert.deepEqual(seen, [1, 2, 3, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14]);
+  assert.equal(last.runs.length, 2202);
+  assert.equal(last.runs[0].external, "strava-3000");
+  assert.equal(last.status.strava.history.oldest, "2009-01-03");
+  assert.equal(last.status.strava.history.complete, true);
+  assert.equal(last.status.strava.error, null);
+  assert.equal(last.efforts.total, 2202);
+  assert.equal(last.runs.filter((r) => r.external === "strava-1").length, 1);
 });

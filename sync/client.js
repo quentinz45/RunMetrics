@@ -23,7 +23,18 @@ function paint() {
         (when ? " · Dernière réussite le " + when : "") +
         (lastChange ? " · " + lastChange : "")
       : "Garmin via Strava · Calendrier Nolio");
-  syncPanel.innerHTML = `<div class="sync-title"><span class="icon">${icon("refresh-cw")}</span><div><b>Synchronisation ${active.length ? "automatique" : ""}</b><small class="${issue ? "warn" : ""}">${esc(hint)}</small></div></div>
+  const history = connections.strava?.history;
+  const coverage = history
+    ? (history.complete
+        ? "Historique Strava parcouru"
+        : "Import de l’historique en cours") +
+      " · " +
+      history.count +
+      " sortie" +
+      (history.count === 1 ? "" : "s") +
+      (history.oldest ? " · depuis le " + date(history.oldest, true) : "")
+    : "";
+  syncPanel.innerHTML = `<div class="sync-title"><span class="icon">${icon("refresh-cw")}</span><div><b>Synchronisation ${active.length ? "automatique" : ""}</b><small class="${issue ? "warn" : ""}">${esc(hint)}</small>${coverage ? `<small id="historyCoverage">${esc(coverage)}</small>` : ""}</div></div>
  <div class="actions"><button onclick="manage()">${active.length ? "Connexions" : "Connecter mes comptes"}</button>${active.length ? `<button class="primary" onclick="pull(true)" ${busy ? "disabled" : ""}>Synchroniser maintenant</button>` : ""}</div>`;
   lucide.createIcons();
 }
@@ -48,19 +59,30 @@ function mergeCloud(target, result, today, parse) {
     : null;
   let added = 0;
   if (newRuns) {
+    const linked = new Map(
+      target.runs.filter((r) => r.external).map((r) => [r.external, r]),
+    );
+    const manual = new Map();
+    for (const r of target.runs)
+      if (!r.external) {
+        if (!manual.has(r.date)) manual.set(r.date, []);
+        manual.get(r.date).push(r);
+      }
     for (const item of newRuns) {
-      const prev = target.runs.find((r) => r.external === item.external);
+      const prev = linked.get(item.external);
       if (prev) {
         Object.assign(prev, item);
         continue;
       }
-      const duplicate = target.runs.find(
-        (r) =>
-          !r.external &&
-          r.date === item.date &&
-          Math.abs(r.km - item.km) <= Math.max(0.15, item.km * 0.03) &&
-          Math.abs(r.t - item.t) <= Math.max(120, item.t * 0.12),
-      );
+      const duplicate = manual
+        .get(item.date)
+        ?.find(
+          (r) =>
+            !r.external &&
+            r.date === item.date &&
+            Math.abs(r.km - item.km) <= Math.max(0.15, item.km * 0.03) &&
+            Math.abs(r.t - item.t) <= Math.max(120, item.t * 0.12),
+        );
       if (duplicate) {
         duplicate.external = item.external;
         duplicate.preexisting = true;
@@ -69,17 +91,17 @@ function mergeCloud(target, result, today, parse) {
       target.runs.push({ ...item, id: crypto.randomUUID() });
       added++;
     }
-    const known = new Set(newRuns.map((r) => r.external));
-    const cutoff = new Date(Date.parse(today) - 178 * 86400000)
-      .toISOString()
-      .slice(0, 10);
-    target.runs = target.runs.filter(
-      (r) =>
-        !r.external ||
-        r.preexisting ||
-        r.date < cutoff ||
-        known.has(r.external),
-    );
+    if (result.status?.strava?.history?.complete) {
+      const known = new Set(newRuns.map((r) => r.external));
+      target.runs = target.runs.filter(
+        (r) =>
+          !r.external?.startsWith("strava-") ||
+          r.preexisting ||
+          r.rpe ||
+          r.note ||
+          known.has(r.external),
+      );
+    }
   }
   if (plans) {
     const keys = new Set();
@@ -152,13 +174,13 @@ async function pull(force = false) {
 function manage() {
   openBox(
     "Mes connexions",
-    `<p>Les données se mettent à jour toutes les 8 heures et à l’ouverture. Garmin transmet déjà tes courses à Strava.</p>
+    `<p>Les données se mettent à jour toutes les 8 heures et à l’ouverture. Garmin transmet déjà tes courses à Strava. L’import remonte jusqu’à ta première course accessible. En cours d’import, « Synchroniser maintenant » continue le chargement. Seules les activités autorisées par Strava sont accessibles.</p>
  ${["strava", "nolio"]
    .map((key, i) => {
      const s = connections[key];
      const title = i ? "Nolio" : "Strava";
      const at = s?.at ? new Date(s.at).toLocaleString("fr-FR") : "";
-     return `<div class="source-row"><span class="icon" style="--c:${i ? "#bc95ff" : "#ff864d"}">${icon(i ? "calendar-days" : "mountain")}</span><div><b>${title}</b><small>${i ? "Calendrier prévu" : "Course à pied · 180 jours"}</small><small>${s ? (s.error ? esc(s.error) : "Connecté · " + at) : "Non connecté"}</small></div></div>
+     return `<div class="source-row"><span class="icon" style="--c:${i ? "#bc95ff" : "#ff864d"}">${icon(i ? "calendar-days" : "mountain")}</span><div><b>${title}</b><small>${i ? "Calendrier prévu" : "Course à pied · Tout l’historique"}</small><small>${s ? (s.error ? esc(s.error) : "Connecté · " + at) : "Non connecté"}</small></div></div>
  <div class="actions"><button onclick="startConnection('${key}')">${s ? "Reconnecter" : "Connecter"} ${title}</button>${s ? `<button onclick="disconnect('${key}')">Déconnecter</button>` : ""}</div>`;
    })
    .join("")}

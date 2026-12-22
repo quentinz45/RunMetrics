@@ -286,3 +286,51 @@ test("Studio · duels, passages, endurance et sélection des tours", async ({
   await page.click("#shareReps");
   await expect(page.locator("#labReport")).toHaveValue(/1, 3, 5, 7, 9, 11/);
 });
+test("Activités de plusieurs années et études rétrospectives", async ({
+  page,
+}) => {
+  await page.click('[data-page="5"]');
+  await page.locator(".labNav button").nth(1).click();
+  await expect(page.locator("#recordYear")).toHaveValue("");
+  await page.selectOption("#recordYear", { index: 1 });
+  await page.locator(".labNav button").nth(2).click();
+  await page.fill("#hrStudy [name=until]", "2018-12-31");
+  await page.selectOption("#hrStudy [name=period]", "365");
+  await page.click("#hrStudy button");
+  await expect(page.locator(".periods")).toContainText("2017");
+  await page.evaluate(
+    () =>
+      (localStorage.runMetrics = JSON.stringify({
+        demo: false,
+        goal: 30,
+        plans: [],
+        runs: [
+          {
+            id: "a",
+            name: "Ancienne",
+            date: "2009-01-03",
+            km: 10,
+            t: 3000,
+            up: 0,
+          },
+          {
+            id: "b",
+            name: "Récente",
+            date: "2023-02-11",
+            km: 8,
+            t: 2700,
+            up: 32,
+          },
+        ],
+      })),
+  );
+  await page.reload();
+  await page.click('[data-page="1"]');
+  await page.selectOption("#sort", "oldest");
+  await expect(page.locator("#results .row").first()).toContainText("Ancienne");
+  await page.selectOption("#yearFilter", "2009");
+  await expect(page.locator("#results .row")).toHaveCount(1);
+  await expect(page.locator("#from")).toHaveValue("2009-01-01");
+  await page.selectOption("#yearFilter", "");
+  await expect(page.locator("#results .row")).toHaveCount(2);
+});
