@@ -115,6 +115,10 @@ test("Autorisation, rotation du jeton, cache, mise à jour manuelle et tâche sa
     "strava/callback?state=" + state + "&code=test&scope=read,activity:read";
   const auth = await call(cb, {}, "owner", {}, "GET");
   assert.equal(auth.headers.get("Location"), "/?connection=ok");
+  assert.deepEqual(await (await call("strava/pending")).json(), {
+    authorize: null,
+    connected: true,
+  });
   assert.equal(
     (await call(cb, {}, "owner", {}, "GET")).headers.get("Location"),
     "/?connection=expired",
@@ -176,4 +180,55 @@ test("Fusion répétée, mise à jour et conservation du ressenti", () => {
   assert.equal(data.runs.length, 1);
   assert.equal(data.runs[0].rpe, 5);
   assert.equal(data.plans.length, 1);
+});
+
+test("Reprise Strava dans un autre onglet et expiration après dix minutes", async (t) => {
+  const { call } = instance();
+  const start = Date.now();
+  t.mock.method(Date, "now", () => start);
+  const initial = await (
+    await call("strava", { ...strava, private: true })
+  ).json();
+  const pending = async () => (await call("strava/pending")).json();
+  const retry = await pending();
+  assert.deepEqual(retry, { authorize: initial.authorize, connected: false });
+  const url = new URL(retry.authorize);
+  assert.equal(url.origin, "https://www.strava.com");
+  assert.equal(
+    url.searchParams.get("redirect_uri"),
+    host + "/api/strava/callback",
+  );
+  assert.equal(url.searchParams.get("scope"), "activity:read_all");
+  assert.ok(!JSON.stringify(retry).includes(strava.secret));
+  assert.equal((await call("strava/pending", {}, "other")).status, 403);
+  t.mock.method(Date, "now", () => start + 601000);
+  assert.equal((await pending()).authorize, null);
+});
+test("Lien Strava dans un onglet indépendant, sans redirection embarquée", () => {
+  const source = readFileSync(new URL("./client.js", import.meta.url), "utf8");
+  const link = {};
+  let markup = "";
+  const ctx = vm.createContext({
+    URL,
+    openBox: (title, html) => {
+      markup = html;
+    },
+    $: (selector) => (selector === "#openStrava" ? link : {}),
+  });
+  vm.runInContext(
+    source.slice(
+      source.indexOf("function stravaStep"),
+      source.indexOf("async function checkStrava"),
+    ),
+    ctx,
+  );
+  const dest = "https://www.strava.com/oauth/authorize?state=demo";
+  ctx.stravaStep(dest);
+  assert.equal(link.href, dest);
+  assert.match(
+    markup,
+    /<a id="openStrava" target="_blank" rel="noopener noreferrer"/,
+  );
+  assert.throws(() => ctx.stravaStep("https://other.invalid/oauth/authorize"));
+  assert.doesNotMatch(source, /location\.assign\(result\.authorize/);
 });

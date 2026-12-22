@@ -149,13 +149,69 @@ function manage() {
      const title = i ? "Nolio" : "Strava";
      const at = s?.at ? new Date(s.at).toLocaleString("fr-FR") : "";
      return `<div class="source-row"><span class="icon" style="--c:${i ? "#bc95ff" : "#ff864d"}">${icon(i ? "calendar-days" : "mountain")}</span><div><b>${title}</b><small>${i ? "Calendrier prévu" : "Course à pied · 180 jours"}</small><small>${s ? (s.error ? esc(s.error) : "Connecté · " + at) : "Non connecté"}</small></div></div>
- <div class="actions"><button onclick="connectForm('${key}')">${s ? "Reconnecter" : "Connecter"} ${title}</button>${s ? `<button onclick="disconnect('${key}')">Déconnecter</button>` : ""}</div>`;
+ <div class="actions"><button onclick="startConnection('${key}')">${s ? "Reconnecter" : "Connecter"} ${title}</button>${s ? `<button onclick="disconnect('${key}')">Déconnecter</button>` : ""}</div>`;
    })
    .join("")}
  <p class="privacy">Tes accès et les résumés synchronisés sont chiffrés sur le serveur privé. Les imports manuels, notes et réglages restent dans ce navigateur.</p><p id="warning" class="warn"></p>`,
   );
   modal.className = "wide";
 }
+async function startConnection(source) {
+  if (source !== "strava") return connectForm(source);
+  const warning = $("#warning");
+  try {
+    const result = await call("strava/pending");
+    if (!modal.open || !warning.isConnected) return;
+    if (result.authorize) return stravaStep(result.authorize);
+    connectForm(source);
+  } catch (err) {
+    warning.textContent = err.message;
+  }
+}
+function stravaStep(url) {
+  const dest = new URL(url);
+  if (
+    dest.origin !== "https://www.strava.com" ||
+    dest.pathname !== "/oauth/authorize"
+  )
+    throw Error("Adresse Strava invalide.");
+  openBox(
+    "Autoriser RunMetrics",
+    `<p>Ouvre Strava dans un nouvel onglet et accepte la lecture de tes activités. Strava te ramènera ensuite sur RunMetrics.</p>
+ <a id="openStrava" target="_blank" rel="noopener noreferrer" class="primary">Ouvrir Strava dans un nouvel onglet</a>
+ <p>Si l’onglet ne s’ouvre pas, ouvre <a href="/" target="_blank" rel="noopener noreferrer">RunMetrics</a> directement dans Chrome ou Safari et reprends la connexion dans les 10 minutes suivant ta saisie.</p>
+ <p role="status" id="authStatus"></p>
+ <button id="checkStrava">Vérifier la connexion</button>
+ <button onclick="connectForm('strava')">Modifier les identifiants</button>`,
+  );
+  $("#openStrava").href = dest.href;
+  $("#checkStrava").onclick = () => checkStrava(true);
+}
+async function checkStrava(manual = false) {
+  const check = $("#checkStrava"),
+    status = $("#authStatus");
+  if (!modal.open || !check || check.disabled) return;
+  check.disabled = true;
+  try {
+    const result = await call("strava/pending");
+    if (!modal.open || !check.isConnected) return;
+    if (result.authorize) {
+      if (manual)
+        status.textContent =
+          "Autorisation en attente. Termine la connexion dans l’onglet Strava.";
+    } else if (result.connected) {
+      modal.close();
+      await pull();
+    } else
+      status.textContent =
+        "Autorisation interrompue, refusée ou expirée. Relance la connexion avec tes identifiants.";
+  } catch (err) {
+    status.textContent = err.message;
+  } finally {
+    check.disabled = false;
+  }
+}
+window.addEventListener("focus", () => checkStrava());
 function connectForm(source) {
   const strava = source === "strava";
   openBox(
@@ -173,7 +229,7 @@ function connectForm(source) {
  <label>Lien privé du calendrier prévu<input type="password" name="link" autocomplete="new-password" required placeholder="https://www.nolio.io/calendar/events/prev/ics/…"></label>`
  }
  <p id="warning" class="warn" role="alert"></p>
- <button class="primary">${strava ? "Autoriser sur Strava" : "Activer la synchronisation"}</button></form>
+ <button class="primary">${strava ? "Continuer" : "Activer la synchronisation"}</button></form>
  <button onclick="manage()">Retour</button>`,
   );
   modal.className = "wide";
@@ -188,7 +244,8 @@ function connectForm(source) {
       );
       const result = await call(source, input);
       if (strava) {
-        location.assign(result.authorize);
+        form.reset();
+        if (modal.open && form.isConnected) stravaStep(result.authorize);
         return;
       }
       connections = result.status;
@@ -231,11 +288,17 @@ pull().then(() => {
   }
 });
 document.addEventListener("visibilitychange", () => {
-  if (!document.hidden && !modal.open) pull();
+  if (!document.hidden) {
+    if (modal.open) checkStrava();
+    else pull();
+  }
 });
 setInterval(
   () => {
-    if (!document.hidden && !modal.open) pull();
+    if (!document.hidden) {
+      if (modal.open) checkStrava();
+      else pull();
+    }
   },
   15 * 60 * 1000,
 );

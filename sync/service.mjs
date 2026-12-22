@@ -207,6 +207,18 @@ async function planned(link) {
     )
     .join("\r\n");
 }
+function authorizationURL(pending, origin) {
+  if (!pending || pending.until <= Date.now()) return null;
+  const query = new URLSearchParams({
+    client_id: pending.client,
+    redirect_uri: origin + "/api/strava/callback",
+    response_type: "code",
+    scope: pending.includePrivate ? "activity:read_all" : "activity:read",
+    approval_prompt: "force",
+    state: pending.state,
+  });
+  return "https://www.strava.com/oauth/authorize?" + query;
+}
 function status(db) {
   return Object.fromEntries(
     ["strava", "nolio"].map((k) => [
@@ -254,6 +266,10 @@ async function handle(req, env) {
   )
     return json({}, 403);
   const { db, save } = await storage(env);
+  if (db.pending?.until <= Date.now()) {
+    delete db.pending;
+    await save(db);
+  }
   if (service) {
     if (req.method === "POST") await update(db, save, true);
     return json(receipt(db));
@@ -285,6 +301,12 @@ async function handle(req, env) {
     }
   }
   const body = await req.json();
+  if (path === "/api/strava/pending") {
+    return json({
+      authorize: authorizationURL(db.pending, url.origin),
+      connected: !!db.strava,
+    });
+  }
   if (path === "/api/strava") {
     const { client, secret } = body;
     if (
@@ -294,19 +316,15 @@ async function handle(req, env) {
     )
       throw new SyncError("Vérifie les identifiants Strava.");
     const state = crypto.randomUUID();
-    db.pending = { client, secret, state, until: Date.now() + 600000 };
-    await save(db);
-    const query = new URLSearchParams({
-      client_id: client,
-      redirect_uri: url.origin + "/api/strava/callback",
-      response_type: "code",
-      scope: body.private ? "activity:read_all" : "activity:read",
-      approval_prompt: "force",
+    db.pending = {
+      client,
+      secret,
       state,
-    });
-    return json({
-      authorize: "https://www.strava.com/oauth/authorize?" + query,
-    });
+      includePrivate: !!body.private,
+      until: Date.now() + 600000,
+    };
+    await save(db);
+    return json({ authorize: authorizationURL(db.pending, url.origin) });
   }
   if (path === "/api/nolio") {
     const link = calendarURL(body.link);
