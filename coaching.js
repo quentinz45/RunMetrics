@@ -88,7 +88,7 @@ function planning() {
  <div class="compare">${p ? `<small>Prévu</small><span>${summary(p)}</span>` : ""}
  ${r ? `<small>Réalisé</small><button class="link" onclick="detail(${runs.indexOf(r)})">${summary(r)}</button>` : ""}
  </div>
- <div class="edit">${p ? `<button aria-label="Voir la séance" onclick="planBox(${plans().indexOf(p)})">${icon("chevron-right")}</button>` : `<button aria-label="Voir la course" onclick="detail(${runs.indexOf(r)})">${icon("chevron-right")}</button>`}</div>
+ ${p && r ? `<small class="planDelta">${esc(planDelta(p, r))}</small>` : ""}<div class="edit">${p ? `<button aria-label="Voir la séance" onclick="planBox(${plans().indexOf(p)})">${icon("chevron-right")}</button>` : `<button aria-label="Voir la course" onclick="detail(${runs.indexOf(r)})">${icon("chevron-right")}</button>`}</div>
  </div>`,
               )
               .join("")
@@ -105,7 +105,7 @@ function planning() {
  ]
    .map(([label, v]) => `<div><small>${label}</small><b>${v}</b></div>`)
    .join("")}</div>
- ${entries}</section>`;
+ ${entries}</section>${coachWeek(days, ps, rs)}`;
 }
 function planBox(
   i = -1,
@@ -214,6 +214,7 @@ function report() {
       up +
       " m",
   ];
+  lines.push(...coachNotes(days, list, all));
   for (const d of days) {
     for (const p of plannedRuns(d))
       lines.push(
@@ -238,7 +239,7 @@ function report() {
   }
   openBox(
     "Bilan coach",
-    `<p>Relis et modifie ce texte avant de le partager dans Nolio.</p><textarea id="recap" rows="13">${esc(lines.join("\n").trim())}</textarea><button class="primary" id="copy">Copier le bilan</button>`,
+    `<p>Relis et modifie ce texte avant de le partager dans Nolio.</p><textarea id="recap" rows="13">${esc(lines.join("\n").trim())}</textarea><button class="primary" id="copy">Copier le bilan</button><button id="weekPDF" onclick="exportWeek()">Télécharger le PDF</button>`,
   );
   $("#copy").onclick = async () => {
     try {

@@ -7,6 +7,7 @@
   <link rel="stylesheet" href="style.css" />
   <link rel="stylesheet" href="performance.css" />
   <link rel="stylesheet" href="studio.css" />
+  <link rel="stylesheet" href="plus.css" />
   <link rel="icon" href="favicon.svg" />
   <header>
     <div class="wrap flex">
@@ -23,6 +24,8 @@
         <button data-page="2" onclick="go(2)"><i data-lucide="trophy"></i>Objectifs</button>
         <button data-page="3" onclick="moveWeek(0)"><i data-lucide="calendar-days"></i>Planning</button>
       </nav>
+      <aside id="suite"></aside>
+      <button class="menuToggle" aria-label="Tous les outils" onclick="showTools()"><i data-lucide="grid-2x2"></i>Outils</button>
       <button class="profile" onclick="settings()" aria-label="Paramètres">
         <i data-lucide="settings"></i></button
       ><button class="avatar" onclick="settings()">Q</button>
@@ -38,5 +41,8 @@
   <script src="performance.js"></script>
   <script src="engine.js"></script>
   <script src="studio.js"></script>
+  <script src="training.js"></script>
+  <script src="plus.js"></script>
+  <script src="atlas.js"></script>
   <script src="coaching.js"></script>
 </html>

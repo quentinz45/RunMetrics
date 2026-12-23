@@ -123,6 +123,8 @@ test("Autorisation, rotation du jeton, cache, mise à jour manuelle et tâche sa
       { id: 29, type: "Ride" },
       {
         id: 30,
+        gear_id: "g79",
+        map: { summary_polyline: "sample-path" },
         sport_type: "TrailRun",
         distance: 12500,
         moving_time: 3600,
@@ -176,6 +178,8 @@ test("Autorisation, rotation du jeton, cache, mise à jour manuelle et tâche sa
   assert.ok(!JSON.stringify(detail).includes("private"));
   assert.equal(result.runs.length, 1);
   assert.equal(result.runs[0].km, 12.5);
+  assert.equal(result.runs[0].gear, "g79");
+  assert.equal(JSON.stringify(result).includes("sample-path"), false);
   assert.match(result.calendar, /Seuil/);
   assert.doesNotMatch(result.calendar, /private/);
   assert.equal(refreshed, 1);
@@ -191,6 +195,17 @@ test("Autorisation, rotation du jeton, cache, mise à jour manuelle et tâche sa
   const result2 = await job("POST");
   assert.equal(read, 3);
   assert.equal(batches, 1);
+  assert.equal(
+    (await call("routes", { page: 1, before: 100 }, "other")).status,
+    403,
+  );
+  assert.equal((await call("routes", { page: -1, before: 100 })).status, 400);
+  const map = await (await call("routes", { page: 1, before: 100 })).json();
+  assert.deepEqual(map.routes, [["strava-30", "sample-path"]]);
+  assert.equal(
+    JSON.stringify(await (await call("status")).json()).includes("sample-path"),
+    false,
+  );
   assert.deepEqual(result2, await job("GET"));
   assert.deepEqual(result2.failed, []);
   assert.equal(result2.runs, undefined);

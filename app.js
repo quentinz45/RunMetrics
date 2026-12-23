@@ -91,6 +91,11 @@ function go(p) {
   runs = [...(db.demo ? samples : db.runs)].sort((a, b) =>
     b.date.localeCompare(a.date),
   );
+  renderSuite(p);
+  if (p >= 6) {
+    renderPlus(p);
+    return;
+  }
   document
     .querySelectorAll("nav button")
     .forEach((el, i) => el.classList.toggle("active", p === +el.dataset.page));
@@ -130,16 +135,16 @@ function go(p) {
       : `<button onclick="importBox(${p === 3 ? 2 : 0})">${icon("upload")}Importer${p === 3 ? " Nolio" : ""}</button>
     <button class="primary" onclick="${p === 3 ? "planBox()" : "add()"}">${icon("plus")}${p === 3 ? "Planifier" : "Ajouter une sortie"}</button></div>`);
   if (!p) {
-    main.innerHTML += latestBlock() + studioHome();
+    main.innerHTML += briefHome() + latestBlock() + studioHome();
     dashboard();
   }
   if (p === 5) {
     main.innerHTML += studioPage();
     studioStart();
-  } else if (p === 4) main.innerHTML += insights();
+  } else if (p === 4) main.innerHTML += shortcut(7) + insights();
   else if (p === 3) main.innerHTML += planning();
   else if (p === 2) {
-    main.innerHTML += races();
+    main.innerHTML += shortcut(9) + races();
     main.innerHTML +=
       '<div class="stats">' +
       [
@@ -196,6 +201,7 @@ function go(p) {
         : "Ajoute ta première sortie pour commencer."
     }</section>`;
   }
+  if (!p) arrangeHome();
   if (!p)
     document.querySelectorAll(".stat").forEach((el, i) => {
       el.setAttribute("role", "button");
@@ -432,7 +438,7 @@ function settings() {
       db.goal +
       '"></label><label>FC maximale (bpm)<input type="number" placeholder="Pour les zones cardiaques" min="100" max="250" name="maxHr" value="' +
       (validMax(db.maxHr) ? db.maxHr : "") +
-      '"></label><button class="primary">Enregistrer</button></form><button onclick="db.demo=!db.demo;save()">' +
+      '"></label><button class="primary">Enregistrer</button></form><button onclick="clearAtlas();courseFile=null;db.demo=!db.demo;save()">' +
       (db.demo ? "Afficher mes données" : "Voir la démonstration") +
       '</button><p>Les données personnelles restent dans ce navigateur. La démonstration est séparée.</p><button onclick="download()">Exporter mes données (JSON)</button><label>Restaurer une sauvegarde<input type="file" accept=".json" onchange="restore(this.files[0])"></label>',
   );
@@ -448,6 +454,8 @@ function download() {
           goal: db.goal,
           race: db.race,
           maxHr: db.maxHr,
+          extra: db.extra,
+          layout: db.layout,
         }),
       ],
       { type: "application/json" },
@@ -493,6 +501,10 @@ async function restore(file) {
       if (!legacy) {
         db.race = data.race;
         db.maxHr = data.maxHr;
+        db.extra = restoreExtra(data.extra);
+        db.layout = Array.isArray(data.layout)
+          ? data.layout.filter((k) => typeof k === "string")
+          : undefined;
       }
       db.demo = false;
       save();

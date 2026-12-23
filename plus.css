@@ -1,0 +1,703 @@
+/* Navigation and performance workspace */
+:root {
+  --surface: #121b28;
+  --line: #253347;
+  --sub: #a5b4c9;
+}
+body {
+  background:
+    radial-gradient(ellipse at 70% -600px, #153d46, transparent 65%) no-repeat,
+    #090f19;
+  font-variant-numeric: tabular-nums;
+}
+[hidden] {
+  display: none !important;
+}
+:focus-visible {
+  outline: 2px solid #89bcff;
+  outline-offset: 3px;
+}
+section {
+  background: linear-gradient(130deg, #141f2e, #101924);
+  border-color: #253349;
+  border-radius: 18px;
+}
+button,
+input,
+select,
+textarea {
+  font-family: Inter, sans-serif;
+}
+button {
+  transition:
+    background 0.16s,
+    border-color 0.16s,
+    color 0.16s;
+}
+button:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+#suite {
+  display: none;
+}
+.menuToggle {
+  margin-left: auto;
+  font-size: 13px;
+  padding: 9px;
+}
+.profile {
+  margin-left: 14px;
+}
+.spaceMenu {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+  margin-top: 18px;
+}
+dialog .spaceMenu button:not(.link) {
+  margin: 0;
+  flex-direction: column;
+  gap: 12px;
+  padding: 16px 3px;
+  font-size: 14px;
+}
+.spaceMenu svg,
+.shortcut svg,
+.briefLinks svg,
+.coachMsg svg {
+  color: var(--green);
+}
+dialog label.tick {
+  display: flex;
+  align-items: center;
+  margin-top: 18px;
+  gap: 12px;
+}
+.tick input {
+  width: 18px;
+  height: 18px;
+  margin: 0;
+  accent-color: var(--green);
+}
+#layoutToggle {
+  margin: 0 0 12px auto;
+  font-size: 12px;
+  color: #a6bad2;
+}
+#layoutToggle svg {
+  width: 15px;
+}
+body[data-view="0"] .top {
+  margin-bottom: 6px;
+}
+.brief,
+.briefLinks,
+.briefWave,
+.proHead,
+.tools,
+.proRow,
+.series,
+.coachMsg,
+.shortcut,
+.journalRow {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.brief {
+  background: linear-gradient(115deg, #153f42, #102935 42%, #162137);
+  border: 1px solid #285055;
+  justify-content: space-between;
+  margin-bottom: 16px;
+  padding: 18px 22px;
+  border-radius: 18px;
+  overflow: hidden;
+}
+.brief button {
+  background: none;
+  border: 0;
+  padding: 0;
+}
+.brief > button {
+  text-align: left;
+  align-items: start;
+  flex-direction: column;
+  gap: 6px;
+}
+.brief > button small:first-child {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  color: var(--green);
+  font-size: 13px;
+  font-weight: 650;
+}
+.brief > button span {
+  font-size: 36px;
+  font-weight: 750;
+  letter-spacing: -1.6px;
+}
+.brief em {
+  font-size: 18px;
+  color: #b1ccce;
+  font-style: normal;
+  letter-spacing: 0;
+}
+.briefWave {
+  align-items: flex-end;
+  gap: 8px;
+}
+.briefWave button {
+  font-size: 11px;
+  min-width: 20px;
+  gap: 6px;
+  flex-direction: column;
+  color: var(--sub);
+}
+.briefWave i {
+  border-radius: 4px;
+  width: 100%;
+  background: linear-gradient(#70ffcf, #339790);
+}
+.briefLinks {
+  gap: 9px;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+}
+.briefLinks button {
+  background: #ffffff08;
+  border: 1px solid #ffffff0f;
+  justify-content: flex-start;
+  padding: 11px 15px;
+  font-size: 13px;
+}
+.briefLinks button:nth-child(2) svg {
+  color: #ae99fa;
+}
+.briefLinks button:nth-child(3) svg {
+  color: #ffb48e;
+}
+.briefLinks button:nth-child(4) svg {
+  color: #83baff;
+}
+.briefLinks button:hover,
+.journalRow:hover {
+  background: #ffffff12;
+}
+.shortcut {
+  width: 100%;
+  background: #10272e;
+  border: 1px solid #224446;
+  padding: 16px;
+  margin-bottom: 18px;
+  justify-content: flex-start;
+  text-align: left;
+  font-size: 14px;
+}
+.shortcut svg:last-child {
+  margin-left: auto;
+}
+.pro {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 18px;
+  line-height: 1.55;
+  overflow-wrap: anywhere;
+}
+.pro .pair {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px;
+}
+.pro section,
+.pro .pair > * {
+  margin: 0;
+  min-width: 0;
+}
+.pro section {
+  align-content: start;
+}
+.proHead,
+.proRow {
+  justify-content: space-between;
+}
+.proHead {
+  flex-wrap: wrap;
+  margin-bottom: 15px;
+}
+.proRow,
+.journalRow {
+  border-bottom: 1px solid var(--line);
+  font-size: 14px;
+  padding: 13px 0;
+}
+.proRow small {
+  display: block;
+  margin-top: 3px;
+  font-size: 12px;
+}
+.proRow b {
+  font-weight: 550;
+  text-align: right;
+  max-width: 60%;
+}
+.pro .tiles {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(185px, 100%), 1fr));
+  gap: 10px;
+  margin: 16px 0;
+}
+.tile {
+  border: 1px solid #2a384a;
+  border-radius: 13px;
+  background: #0d1521;
+  padding: 17px;
+}
+.tile b {
+  display: block;
+  font-size: clamp(22px, 2.1vw, 31px);
+  color: var(--ink);
+  letter-spacing: -1px;
+  margin: 4px 0;
+}
+.pro .muted,
+.pro p {
+  margin: 14px 0;
+  font-size: 14px;
+  line-height: 1.6;
+}
+.pro :is(select, input, button),
+.pro a {
+  font-size: 14px;
+  max-width: 100%;
+  min-width: 0;
+}
+.pro label {
+  font-size: 13px;
+  margin: 8px 0;
+  display: block;
+}
+.pro input,
+.pro select {
+  background: #0d1521;
+  border: 1px solid var(--line);
+  padding: 11px;
+  border-radius: 10px;
+}
+.pro input {
+  width: 100%;
+  margin-top: 5px;
+}
+.pro select {
+  margin-bottom: 8px;
+}
+.pro button:not(.journalRow, .miniRow, .annualCells button) {
+  margin-top: 9px;
+}
+.pro button svg,
+.coachMsg svg,
+.shortcut svg {
+  flex-shrink: 0;
+}
+.pro a {
+  color: var(--green);
+}
+.pro details {
+  margin-top: 16px;
+}
+.pro summary {
+  color: var(--green);
+  cursor: pointer;
+  font-size: 14px;
+}
+.pro .tools,
+.series {
+  flex-wrap: wrap;
+  gap: 10px;
+}
+.pro .tools > * {
+  margin: 0 !important;
+}
+.pro .tools label {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+}
+.tools #shoeHR {
+  width: 84px;
+  margin: 0;
+}
+.proScroll {
+  max-height: 430px;
+  overflow: auto;
+}
+.journalRow {
+  width: 100%;
+  color: #eaf1fa;
+  justify-content: flex-start;
+  text-align: left;
+  background: none;
+  border: 0;
+  border-bottom: 1px solid var(--line);
+  border-radius: 0;
+  font-weight: 450;
+}
+.journalRow b {
+  color: var(--green);
+  white-space: nowrap;
+  min-width: 6em;
+}
+.proChart {
+  min-width: 0;
+  margin-top: 12px;
+}
+.proChart svg {
+  display: block;
+  width: 100%;
+  height: 197px;
+  cursor: crosshair;
+  background: linear-gradient(180deg, #0d1521, #111e2a);
+  border-radius: 12px;
+}
+.proChart input {
+  padding: 0;
+  accent-color: var(--green);
+}
+.proChart .series {
+  font-size: 13px;
+  margin-bottom: 12px;
+  gap: 13px;
+}
+.proBar {
+  display: grid;
+  grid-template-columns: minmax(45px, auto) 1fr auto;
+  align-items: center;
+  gap: 10px;
+  font-size: 13px;
+  margin: 14px 0;
+}
+.proBar span {
+  height: 8px;
+  background: #273649;
+  border-radius: 6px;
+  overflow: hidden;
+}
+.proBar i {
+  display: block;
+  height: 100%;
+  border-radius: 6px;
+}
+.coachMsg {
+  color: #a7e7d8;
+  background: #132e33;
+  padding: 12px;
+  border-radius: 12px;
+  margin: 15px 0;
+  font-size: 14px;
+  line-height: 1.55;
+}
+.wellFields {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0 12px;
+}
+.wellFields label {
+  min-width: 0;
+}
+.wellFields label:last-child {
+  grid-column: 1/-1;
+}
+.planDelta {
+  max-width: 190px;
+  color: #a7e7d8;
+  line-height: 1.5;
+}
+section.pro {
+  margin-top: 16px;
+}
+.calendarClip {
+  overflow: auto;
+}
+.annualCells {
+  display: grid;
+  grid-auto-flow: column;
+  grid-template-rows: repeat(7, 13px);
+  grid-auto-columns: minmax(10px, 1fr);
+  gap: 4px;
+}
+.annualCells button {
+  background: color-mix(in srgb, var(--green) var(--fill), #223249);
+  border-radius: 3px;
+  border: 0;
+  padding: 0;
+}
+.annualCells button:first-child {
+  grid-row: calc(1 + var(--skip));
+}
+.annualCells button:hover {
+  outline: 1px solid white;
+}
+.geo {
+  position: relative;
+  overflow: hidden;
+  border-radius: 14px;
+  margin: 12px 0;
+  border: 1px solid #253347;
+}
+.geo canvas {
+  display: block;
+  width: 100%;
+  touch-action: none;
+  cursor: grab;
+}
+.geoBtns {
+  position: absolute;
+  top: 3px;
+  left: 10px;
+  display: flex;
+  gap: 5px;
+}
+.geoBtns button {
+  padding: 7px 10px;
+}
+.geo b,
+.geo span {
+  position: absolute;
+  right: 12px;
+  text-shadow: 0 0 5px #000;
+  pointer-events: none;
+}
+.geo b {
+  top: 12px;
+}
+.geo span {
+  bottom: 8px;
+  font-size: 12px;
+}
+@media (min-width: 1220px) {
+  body {
+    padding-left: 220px;
+  }
+  body > .wrap,
+  body > main.wrap {
+    width: min(1210px, 94%);
+  }
+  header {
+    height: 100vh;
+    position: fixed;
+    inset: 0 auto 0 0;
+    width: 220px;
+    overflow: auto;
+    background: #0e1622;
+    border-right: 1px solid var(--line);
+    z-index: 11;
+  }
+  header .wrap {
+    padding: 24px 14px;
+    display: grid;
+    align-content: start;
+    grid-template-columns: 1fr auto;
+    width: 100%;
+    height: auto;
+    min-height: 100%;
+    row-gap: 12px;
+  }
+  header strong {
+    grid-column: 1/-1;
+    padding: 0 5px 17px;
+    font-size: 21px;
+  }
+  header nav,
+  header #suite {
+    display: grid;
+    grid-column: 1/-1;
+    gap: 2px;
+    margin: 0;
+    height: auto;
+  }
+  header #suite {
+    padding: 9px 0 16px;
+    border-top: 1px solid var(--line);
+    margin-top: 3px;
+  }
+  header #suite small {
+    font-size: 11px;
+    text-transform: uppercase;
+    letter-spacing: 1.2px;
+    margin: 5px 10px 9px;
+  }
+  header nav button,
+  header #suite button {
+    color: #abbcd1;
+    border: 0;
+    border-radius: 10px;
+    background: none;
+    font-size: 14px;
+    font-weight: 540;
+    justify-content: start;
+    padding: 11px 13px;
+    gap: 13px;
+    height: auto;
+    width: 100%;
+  }
+  header nav button:hover,
+  header #suite button:hover {
+    background: #152538;
+  }
+  header nav button.active,
+  header #suite button.active {
+    background: #173439;
+    color: var(--green);
+  }
+  header .profile {
+    margin: 0;
+    justify-content: flex-start;
+    gap: 8px;
+    padding: 0 10px;
+  }
+  header .profile::after {
+    content: "Paramètres";
+    font-size: 14px;
+  }
+  .menuToggle {
+    display: none;
+  }
+}
+@media (min-width: 861px) and (max-width: 1219px) {
+  header .wrap {
+    width: 96%;
+  }
+  header nav {
+    gap: 13px;
+    margin-left: 18px;
+  }
+  header nav button {
+    font-size: 13px;
+  }
+  header nav button svg {
+    display: none;
+  }
+  header strong {
+    font-size: 19px;
+  }
+  header .avatar {
+    display: none;
+  }
+  header .profile {
+    margin-right: 0;
+  }
+}
+@media (max-width: 860px) {
+  .top button.push {
+    display: none;
+  }
+  .briefLinks button {
+    padding: 10px;
+    font-size: 12px;
+  }
+  .briefWave button {
+    min-width: 13px;
+  }
+  header .profile {
+    margin: 0 0 0 10px;
+  }
+  header .avatar {
+    display: none;
+  }
+  .pro .pair {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .pro .tiles {
+    grid-template-columns: repeat(auto-fit, minmax(min(142px, 100%), 1fr));
+  }
+  .planDelta {
+    grid-column: 1/-1;
+    max-width: none;
+  }
+  .pro .tile {
+    padding: 12px;
+  }
+}
+@media (max-width: 710px) {
+  .brief {
+    display: grid;
+    grid-template-columns: 1fr auto;
+    padding: 15px;
+    gap: 14px 6px;
+  }
+  .briefLinks {
+    grid-column: span 2;
+  }
+  .briefLinks button {
+    font-size: 13px;
+  }
+  .brief > button small:first-child {
+    font-size: 11px;
+  }
+  .brief > button small {
+    font-size: 11px;
+  }
+  .brief > button span {
+    font-size: 28px;
+  }
+  .briefWave {
+    gap: 4px;
+  }
+  .briefWave button {
+    min-width: 11px;
+  }
+  .pro section {
+    padding: 15px;
+  }
+  .pro .proRow,
+  .pro .journalRow {
+    font-size: 13px;
+  }
+  .pro .tiles {
+    grid-template-columns: 1fr 1fr;
+  }
+  .tile:last-child:nth-child(odd) {
+    grid-column: 1/-1;
+  }
+  .tile small {
+    font-size: 12px;
+  }
+  .pro .proHead {
+    gap: 5px;
+  }
+  .pro .proHead h2 {
+    font-size: 17px;
+  }
+  .geoBtns button {
+    font-size: 12px;
+    padding: 5px;
+  }
+  .proChart svg {
+    height: 145px;
+  }
+  .spaceMenu button {
+    min-width: 0;
+  }
+  .proBar {
+    gap: 6px;
+  }
+}
+@media (max-width: 375px) {
+  header strong {
+    font-size: 18px;
+  }
+  header strong svg {
+    width: 29px;
+  }
+  .menuToggle {
+    font-size: 12px;
+    gap: 4px;
+  }
+  .briefWave button {
+    min-width: 8px;
+  }
+  .wellFields {
+    grid-template-columns: 1fr;
+  }
+}

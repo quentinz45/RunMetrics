@@ -9,7 +9,8 @@
     "fflate": "0.8.4",
     "fit-file-parser": "7.1.0",
     "ical.js": "2.2.1",
-    "papaparse": "5.7.2"
+    "papaparse": "5.7.2",
+    "pdf-lib": "1.17.1"
   },
   "devDependencies": {
     "@playwright/test": "1.58.2",

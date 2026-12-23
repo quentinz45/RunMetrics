@@ -313,6 +313,7 @@ function detail(i) {
     `<p>${date(r.date, true)} · ${db.demo ? "Démonstration · signaux simulés" : esc(r.source || "Saisie manuelle")}</p>
  ${runFigures(metrics)}${plan ? `<p>Prévu · ${esc(plan.name)} · ${summary(plan)}</p>` : ""}
  ${r.note ? `<p>${esc(r.note)}</p>` : ""}
+ ${autoReview(r)}${assignGear(r, i)}
  ${db.demo ? "" : `<div class="actions"><button onclick="add(${i})">Modifier</button><button id="remove">Supprimer</button></div>`}
  ${canReplay(r) ? `<div class="detailLab"><button onclick="openStudio(${i})">${icon("play")} Rejouer</button><button onclick="openStudio(${i},3)">Analyser les tours</button></div>` : ""}
  <div id="sensorBody"></div>`,

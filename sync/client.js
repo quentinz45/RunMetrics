@@ -145,7 +145,17 @@ async function pull(force = false) {
       JSON.stringify(effortIndex) !== JSON.stringify(result.efforts);
     effortIndex = result.efforts;
     syncedIDs = new Set(result.runs?.map((r) => r.external));
-    if (!connections.strava) replayMemory.clear();
+    if (!connections.strava) {
+      replayMemory.clear();
+      clearAtlas();
+    }
+    if (
+      updatedIndex &&
+      !db.demo &&
+      [6, 8, 9, 10, 12].includes(page) &&
+      !main.contains(document.activeElement)
+    )
+      go(page);
     if (page === 0 && !db.demo && $(".studioBanner"))
       $(".studioBanner").outerHTML = studioHome();
     if (page === 0) lucide.createIcons();
@@ -300,7 +310,8 @@ async function disconnect(source) {
     connections = (await call("disconnect", { source })).status;
     if (source === "strava") {
       resetStudio();
-      if (page === 5) go(0);
+      clearAtlas();
+      if ([5, 6, 8, 9, 10, 11, 12].includes(page)) go(0);
     }
     problem = "";
     lastChange = "";

@@ -313,6 +313,11 @@ async function activities(db, save, full) {
         t: Math.round(a.moving_time || a.elapsed_time),
         up: Math.max(0, Math.round(a.total_elevation_gain || 0)),
         hr: Math.round(a.average_heartrate) || null,
+        gear:
+          typeof a.gear_id === "string" &&
+          /^[a-zA-Z0-9_-]{1,60}$/.test(a.gear_id)
+            ? a.gear_id
+            : null,
         source: "Strava",
       });
     }
@@ -503,6 +508,45 @@ async function handle(req, env) {
     }
   }
   const body = await req.json();
+  if (path === "/api/routes") {
+    if (!db.strava?.runs)
+      return json(
+        { error: "Synchronise Strava avant de charger les tracés." },
+        400,
+      );
+    if (
+      !Number.isSafeInteger(body.page) ||
+      body.page < 1 ||
+      body.page > 100000 ||
+      !Number.isSafeInteger(body.before) ||
+      body.before < 1
+    )
+      return json({}, 400);
+    const s = await activeToken(db, save);
+    const allowed = new Set(s.runs.map((r) => r.external));
+    const url =
+      "https://www.strava.com/api/v3/athlete/activities?per_page=200&page=" +
+      body.page +
+      "&before=" +
+      body.before;
+    const list = await (
+      await request(url, { headers: { Authorization: "Bearer " + s.access } })
+    ).json();
+    if (!Array.isArray(list)) throw Error();
+    const routes = [];
+    for (const a of list) {
+      const key = "strava-" + a.id,
+        line = a.map?.summary_polyline;
+      if (
+        allowed.has(key) &&
+        typeof line === "string" &&
+        line.length &&
+        line.length <= 100000
+      )
+        routes.push([key, line]);
+    }
+    return json({ routes, done: !list.length });
+  }
   if (path === "/api/efforts") {
     if (!db.strava?.runs)
       return json(
